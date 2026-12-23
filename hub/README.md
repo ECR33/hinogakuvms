@@ -1,0 +1,156 @@
+# hinogaku-hub（HUB）
+
+受付システム「心臓部」の Cloudflare Workers 実装。設計は `docs/proposal-core-system.md`（v3）準拠。
+
+**デプロイ済み**: https://hinogaku-hub.hinogakupta.workers.dev
+LEDGER は catalog 帳簿（`1_0Iuk-...`）経由で各イベントの名簿シートを解決する方式（2026-12-24 方針変更）。
+現在 tfd2026 → フラットシート `1lqb65Z5-...`（受付管理簿）を指し、実データ疎通確認済み。
+
+## M1 でできたもの
+
+| 項目 | 内容 |
+|---|---|
+| Workers エントリ | `/api/health`・`/api/ledger/headers`・`/api/event/:eventId/*`（DO 仲介） |
+| LEDGER クライアント | サービスアカウント JWT(RS256) → OAuth2 → Sheets API 読み取り。トークン缓存（isolate メモリ） |
+| ヘッダー検出 | 全シートの先頭行を返す（MAPPER の設定割当用データ。M2 で管理画面に接続） |
+| EventRoom DO | 冪等キャッシュ・印刷キュー（メモリのみ）・SSE ストリーム（ハートビート確認済） |
+| 認証 | `Authorization: Bearer <HUB_TOKEN>`（未設定時は全拒否） |
+
+## M2 でできたもの（2026-12-24）
+
+| 項目 | 内容 |
+|---|---|
+| MAPPER 管理画面 | `/mapper`（Workers 内で配信する静的ページ）。catalog からイベント選択 → 名簿ヘッダー表示 → 列割当（データシート・番号列・キー列・表示列・印刷列）→ 保存 |
+| mapping API | `GET /api/mapping?event=`（名簿の「設定」タブ読取）/ `POST /api/mapping?event=`（同タブへ書込・自動で「設定」タブ作成） |
+| 保存形式 | 名簿内「設定」タブ：`key | value` 行（sheet_name / number_column / key_column / display_columns / print_columns）。複数列は `,` 区切り |
+| 検証 | 書込→読戻しラウンドトリップ実データ確認済み。tfd2026 の割当: 番号列=受付番号、表示=参加者名/よみがな/カテゴリ、印刷=よみがな/カテゴリ |
+
+注: HUB のデプロイ直後数秒は旧バージョンの isolate が混在し得るため、新ルートが `not found` を返す窓がある（rollout 競合・再試行で解消）。
+
+## M3 でできたもの（受付 webhook・2026-12-24）
+
+| 項目 | 内容 |
+|---|---|
+| `POST /api/event/:eventId/checkin` | 番号照合（mapping の number_column）→ DO `/claim` で冪等判定 → 受付ログ追記 → 印刷キュー投入 |
+| 応答 | `recorded`（初回・券面 fields 付き）/ `done`（記録済み）/ `unknown`（該当なし・ヒアリング案内） |
+| `GET /api/event/:eventId/search?q=` | 表示列部分一致検索（最大20件）。氏名照合の救済用 |
+| 受付ログ | 名簿に「受付ログ」タブを自動作成（**受付番号・日時・窓口・結果 のみ・氏名なし**） |
+| DO `/claim` | 外部からは 404（番号の先取り防止）。内部（checkin 処理）のみ使用 |
+| 検証 | 本番 HUB に対して実測: recorded / 重複 done / 未知番号 unknown / 検索 / claim 遮断すべて確認・テスト行は削除済み |
+
+## M4 でできたもの（RUNNER・2026-12-24）
+
+`../runner/` に印刷側プログラム（Node・依存ゼロ）。詳細は `../runner/README.md`。
+
+- SSE 主経路＋`/queue` ポーリング（5秒）のフォールバック、直列印刷キュー、job ID で重複排除
+- 印刷完了/失敗を `/status` に報告、管理画面（`http://localhost:8787/`）で状況確認・テスト印刷・リプリント
+- 印刷バックエンドは `PRINT_BACKEND=mock`（差し替え可能・brother stub 準備済み）
+- 検証: 本番 HUB に対して checkin → RUNNER 印刷 → `/job` が `printed` になるまで実測
+
+## M6 でできたもの（ENROLL 当日登録・2026-12-24）
+
+| 項目 | 内容 |
+|---|---|
+| `POST /api/event/:eventId/enroll` | 受付番号**自動採番**（既存末尾数字の最大値+1・3 ゼルメ埋め）→ 名簿に行追加 → 印刷キュー投入 → 受付ログ追記（結果=「当日登録」） |
+| `/enroll` 管理ページ | 公開静的ページ。トークン→イベント選択→名簿ヘッダーから動的フォーム生成（番号列は自動採番と表示）→窓口入力→登録 |
+| 検証 | 本番 HUB 実測: 採番 001・行追加・RUNNER 印刷（printed）・ログ追記・クリーンアップまで確認 |
+| 注意 | 採番は「読み取り→+1」なので**同時 enroll が同一番号を拾う窓**あり（当日登録は低頻度想定・要るなら DO 直列化）。事前申込の番号範囲外であること |
+
+## M7 リハーサル結果（2026-12-24・50スキャン実測）
+
+| 指標 | 値 |
+|---|---|
+| 成否 | 50/50 recorded・エラー 0・冪等 5/5（再スキャン=done） |
+| 応答時間 | avg 901ms / p50 856ms / **p95 1223ms** / max 2119ms |
+| 判定 | **GO**（目標 2–4s のうち ≤2s 側） |
+| 発見と対策 | ① Sheets **read quota 60/min** を burst で超過 → mapping(5分)・受付ログ存在(10分) の isolate 缓存で read を **4→1-2/チェックイン** に削減（writeMapping で無効化）② 未処理例外が HTML 500 を返していた → 最上位 catch で JSON+`retry` フラグ化 ③ 行 단위削除（deleteByPrefix）は subrequest 上限(50)にヒット → `clearRange` op（1 リクエスト）を追加 |
+
+注: リハーサルはソフトウェア模擬（1.5s間隔）。**実機（スマホ+プリンタ）での本番前リハーサルは未実施**。
+実運用想定（3窓口・計100名/20分 ≒ 5scan/min）では quota 余裕は大きい。
+
+## 一時 admin エンドポイント（検証・運用清理用）
+
+`POST /api/admin/rows?event=<code>`（HUB_TOKEN ゲート）: `append` / `read` / `deleteByPrefix` / `clearRange`。
+M3 テストの seed/cleanup とリハーサル清理に使用。**イベント本番運用では除去または token 共有 minimized を推奨**（コード内コメントにも明記）。
+
+## 実装メモ（ハマりどころ・追記）
+
+- **Google Sheets read quota = 60/分/ユーザー**（429 RESOURCE_EXHAUSTED）。チェックインごとに full-sheet read が発生するため、burst 時超过する。缓存（mapping 5分・ログ存在 10分・catalog 5分）で緩和済み。
+- ** disk 上の SA 鍵は Google 側で無効**（`invalid_grant`）。有効な鍵は **Worker secret の GOOGLE_PRIVATE_KEY のみ**（指紋 5f4a1a29…、disk のものは 9765f332…）。ローカルから Sheets を直接叩く脚本は動かない → 運用はすべて HUB 経由。**disk の service-account.json は要差し替え**（未解決・要ユーザー対応）。
+- `deleteDimension`（batchUpdate）はドキュメント通りの形式でも 400 を返す事象あり → `deleteRowsByPrefix` は `clearValues` フォールバック（セルを空にする・行は残るが trailing 空行は読取で省略され append が reuse する）。
+
+## 実装メモ（ハマりどころ）
+
+- **workerd の WebCrypto `importKey("spki")` がこのサービスアカウント鍵を拒否する**（"Invalid SPKI input."）。
+  DER・magic・長さはすべて正しく、鍵自体も node:crypto で署名可能 → **nodejs_compat の `node:crypto` で JWT 署名する方式に修正済み**（`src/sheets.ts`）。WebCrypto 実装に戻さないこと。
+- `nodeCrypto.sign()` には文字列でなく `Buffer.from(...)` を渡す必要あり。
+
+## サービスアカウントの共有について
+
+- 鍵は hinogakuforms と同一の SA（`slack2mail@hinogakuenpta.iam.gserviceaccount.com`、プロジェクト `hinogakuenpta`）を流用。
+- **イベント帳簿は hinogakuforms の運用（手動作成 → SA が所属する Google グループに編集者共有）により、既に SA に編集権限がある** → 追加共有作業は不要（実データで読み取り確認済み）。
+- 将来 **新規** の Spreadsheet を LEDGER にする場合は、hinogakuforms runbook §10-16 と同じ「手動作成 → SA グループに編集者共有」を行う。
+
+## セットアップ（登録済みの内容・再登録する場合）
+
+```
+npx wrangler secret put HUB_TOKEN              # 値は ../secrets/hub-token.txt
+npx wrangler secret put GOOGLE_CLIENT_EMAIL    # slack2mail@hinogakuenpta.iam.gserviceaccount.com
+npx wrangler secret put GOOGLE_PRIVATE_KEY     # 有効な鍵は現行 secret の値のみ（disk の service-account.json は無効鍵・2026-12-24 判明）
+```
+
+### LEDGER の指し先（2026-12-23 方針変更）
+
+旧的イベント帳簿（tfd2026）は**不使用**（`SPREADSHEET_ID` secret は削除済み）。
+今後は **フラットシート**（印刷データ＋連絡先を1行1人で記入・slack2mail と hinogakuvms で共用）を LEDGER とする。
+指し先の定義は次の2通り:
+
+- **カタログ方式（推奨・複数イベント対応）**: catalog シート（列: `event_code | spreadsheet_id | title | status`）を
+  手動作成 → SA グループに編集者共有 → `npx wrangler secret put CATALOG_SPREADSHEET_ID`
+  → HUB は `/api/ledger/catalog` と `/api/ledger/headers?event=<code>` で解決（5分缓存）
+- **直指定方式（単一イベント）**: フラットシートの ID を `npx wrangler secret put SPREADSHEET_ID`
+
+いずれもフラットシート自体は **SA では自動作成できない**（存储服务なし）ため、手動作成＋SA グループへの編集者共有が必要
+（hinogakuforms runbook §10-16 と同手順）。
+
+## ローカル開発
+
+```
+npm run dev        # wrangler dev（.dev.vars の HUB_TOKEN が有効）
+npm run typecheck  # tsc --noEmit
+```
+
+確認済み（M1・ローカル）:
+
+```
+GET  /api/health                          → {"ok":true,"ledgerConfigured":false}
+GET  /api/ledger/headers (トークンなし)    → 401
+GET  /api/ledger/headers (SA 未設定)      → 503（LEDGER 未設定を明示）
+GET  /api/event/demo1/queue              → {"jobs":[]}
+POST /api/event/demo1/enqueue            → 印刷キューに追加・SSE 配信経路あり
+GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信）
+```
+
+## 設計上の注意（v3 準拠）
+
+- **PII は DO メモリのみ**（印刷キュー）。D1/KV に恒久保存しない。イベント終了で破棄
+- 受付ログ（LEDGER への追記）は M3 で追加。氏名は書かない（番号・日時・窓口・結果のみ）
+- DO のメモリキューは再起動で消え得る。冪等性の「正」は LEDGER、回復はリプリント（runbook 準拠）
+
+## マイルストーン状況（2026-12-24 時点）
+
+- ✅ **M1**: Workers エントリ・LEDGER クライアント・DO・認証
+- ✅ **M2**: MAPPER 管理画面・mapping API
+- ✅ **M3**: 受付 webhook（checkin/search・冪等・受付ログ）— 本番実測済み
+- ✅ **M4**: RUNNER（SSE+ポーリング・直列印刷・mock バックエンド）— 本番実測済み
+- ✅ **M6**: ENROLL 当日登録（自動採番・行追加・印刷キック）— 本番実測済み
+- ✅ **M7**: リハーサル（50 scan・p95 1.2s・GO 判定）— ソフト模擬。実機リハーサルは**未実施**
+- 🔶 **M5**: SCAN（hinotike）統合 — 調査完了、`docs/m5-hinotike-integration.md` に計画。**QR 形式・窓口の決め方などの仕様決定待ちで実装保留**
+
+## 残タスク（ユーザー確認後に）
+
+1. M5 仕様決定（QR 中身・窓口・トークン配置）→ hinotike 側実装（案 B の専用ページが低リスク）
+2. 実機リハーサル（スマホ 3 台 + プリンタ + 本番データ 100 名）
+3. disk SA 鍵の差し替え（無効鍵 9765f332… → 有効鍵。Worker secret と一致させる）
+4. 印刷バックエンド実機化（brother 等・runner/src/printers/ 差し替え点あり）
+5. 本番運用判断: 一時 admin エンドポイント（/api/admin/rows）の除去 or 保護強化

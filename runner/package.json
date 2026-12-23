@@ -1,0 +1,13 @@
+{
+  "name": "hinogaku-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "受付PCの印刷プログラム（HUB SSE 受信 → 直列印刷 → ステータス報告）",
+  "scripts": {
+    "start": "node src/runner.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

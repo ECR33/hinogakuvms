@@ -1,0 +1,19 @@
+name = "hinogaku-hub"
+main = "src/index.ts"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+
+# Durable Objects: イベント単位の直列化ポイント（照合・冪等・印刷キュー）
+[[durable_objects.bindings]]
+name = "EVENT_ROOM"
+class_name = "EventRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EventRoom"]
+
+# secret で渡すこと（コミットしない）:
+#   npx wrangler secret put HUB_TOKEN            # SCAN/ENROLL/RUNNER 共有トークン
+#   npx wrangler secret put GOOGLE_CLIENT_EMAIL  # サービスアカウントメール
+#   npx wrangler secret put GOOGLE_PRIVATE_KEY   # サービスアカウント秘密鍵(PKMCS8 PEM)
+#   npx wrangler secret put SPREADSHEET_ID       # LEDGER の Spreadsheet ID

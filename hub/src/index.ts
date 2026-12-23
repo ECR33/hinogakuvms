@@ -1,0 +1,467 @@
+/**
+ * HUB — Cloudflare Workers エントリポイント
+ *
+ * 公開ルート:
+ *   GET  /mapper               MAPPER 管理画面（列割当 UI・静的ページ）
+ *   GET  /api/ledger/catalog   カタログ帳簿の一覧（イベント→Spreadsheet 対応）
+ *   GET  /api/ledger/headers   LEDGER の全シート先頭行を検出（?event=<code> でカタログ解決）
+ *   GET  /api/mapping          名簿の「設定」タブからマッピング読取（?event=<code>）
+ *   POST /api/mapping          マッピングを名簿の「設定」タブへ書込（?event=<code>）
+ *   ANY  /api/event/:eventId/*  EventRoom DO への仲介（M3/M4 で Scan・Runner が利用）
+ *   GET  /api/health           稼働確認
+ *
+ * 認証: Authorization: Bearer <HUB_TOKEN>（secret）。HUB_TOKEN 未設定時は全 API拒否。
+ */
+
+import {
+  detectHeaders,
+  readCatalog,
+  readMapping,
+  writeMapping,
+  getValues,
+  ensureReceptionLog,
+  appendCheckinLog,
+  appendValues,
+  deleteRowsByPrefix,
+  clearValues,
+  findParticipantByNumber,
+  searchParticipants,
+  LedgerError,
+  type ServiceAccount,
+  type LedgerMapping,
+} from "./sheets";
+import { MAPPER_HTML } from "./mapper-ui";
+import { ENROLL_HTML } from "./enroll-ui";
+export { EventRoom } from "./event-room";
+
+interface Env {
+  EVENT_ROOM: DurableObjectNamespace;
+  HUB_TOKEN?: string;
+  GOOGLE_CLIENT_EMAIL?: string;
+  GOOGLE_PRIVATE_KEY?: string;
+  SPREADSHEET_ID?: string;
+  /** カタログ帳簿（イベント→Spreadsheet の対応表）。未設定なら SPREADSHEET_ID を直接使用 */
+  CATALOG_SPREADSHEET_ID?: string;
+}
+
+/** カタログ解決の缓存（isolate メモリ・5分 TTL） */
+let catalogCache: { entries: { eventCode: string; spreadsheetId: string; title: string; status: string }[]; expiresAt: number } | null = null;
+
+function unauthorized(): Response {
+  return Response.json({ error: "unauthorized" }, { status: 401 });
+}
+
+function checkAuth(request: Request, env: Env): boolean {
+  if (!env.HUB_TOKEN) return false;
+  const auth = request.headers.get("Authorization") ?? "";
+  return auth === `Bearer ${env.HUB_TOKEN}`;
+}
+
+function serviceAccount(env: Env): ServiceAccount | null {
+  if (!env.GOOGLE_CLIENT_EMAIL || !env.GOOGLE_PRIVATE_KEY) return null;
+  return {
+    client_email: env.GOOGLE_CLIENT_EMAIL,
+    // wrangler secret は改行がエスケープされることがあるため復元する
+    private_key: env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, "\n"),
+  };
+}
+
+/** イベントコードから今回使う Spreadsheet ID を解決する（カタログ→SPREADSHEET_ID 順） */
+async function resolveLedgerId(
+  env: Env,
+  sa: ServiceAccount,
+  eventCode?: string,
+): Promise<string | null> {
+  if (env.CATALOG_SPREADSHEET_ID) {
+    if (!catalogCache || catalogCache.expiresAt < Date.now()) {
+      const entries = await readCatalog(sa, env.CATALOG_SPREADSHEET_ID);
+      catalogCache = { entries, expiresAt: Date.now() + 5 * 60_000 };
+    }
+    const hit = catalogCache.entries.find((e) => e.eventCode === eventCode);
+    if (hit) return hit.spreadsheetId;
+    if (!eventCode) {
+      // コード指定なし: open（または未設定）の行が1件だけならそれを採用
+      const open = catalogCache.entries.filter((e) => e.status === "open" || e.status === "");
+      return open.length === 1 ? open[0].spreadsheetId : null;
+    }
+  }
+  return env.SPREADSHEET_ID ?? null;
+}
+
+async function handle(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/health") {
+      return Response.json({
+        ok: true,
+        ledgerConfigured: !!serviceAccount(env) && (!!env.SPREADSHEET_ID || !!env.CATALOG_SPREADSHEET_ID),
+      });
+    }
+
+    // MAPPER 管理画面（静的ページ・API 呼び出しはトークン必須）
+    if (url.pathname === "/mapper") {
+      return new Response(MAPPER_HTML, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    // ENROLL 当日登録ページ（静的ページ・API 呼び出しはトークン必須）
+    if (url.pathname === "/enroll") {
+      return new Response(ENROLL_HTML, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (!checkAuth(request, env)) return unauthorized();
+
+    /** ?event=/ ?spreadsheetId= から対象名簿を解決（失敗時は 503 レスポンス） */
+    async function resolveTarget(): Promise<{ spreadsheetId: string; eventCode: string | null } | Response> {
+      const sa = serviceAccount(env);
+      if (!sa) {
+        return Response.json(
+          { error: "LEDGER not configured (GOOGLE_CLIENT_EMAIL / GOOGLE_PRIVATE_KEY)" },
+          { status: 503 },
+        );
+      }
+      const eventCode = url.searchParams.get("event") ?? undefined;
+      const spreadsheetId =
+        url.searchParams.get("spreadsheetId") ?? (await resolveLedgerId(env, sa, eventCode));
+      if (!spreadsheetId) {
+        return Response.json(
+          {
+            error: eventCode
+              ? `イベント '${eventCode}' を解決できません（カタログに該当行がありません / CATALOG_SPREADSHEET_ID・SPREADSHEET_ID を設定してください）`
+              : "LEDGER not configured (SPREADSHEET_ID または CATALOG_SPREADSHEET_ID)",
+          },
+          { status: 503 },
+        );
+      }
+      return { spreadsheetId, eventCode: eventCode ?? null };
+    }
+
+    // カタログ帳簿の一覧（MAPPER 管理画面用・M2）
+    if (url.pathname === "/api/ledger/catalog") {
+      const sa = serviceAccount(env);
+      if (!sa || !env.CATALOG_SPREADSHEET_ID) {
+        return Response.json({ entries: [], note: "CATALOG_SPREADSHEET_ID 未設定（SPREADSHEET_ID 直指定モード）" });
+      }
+      try {
+        const entries = await readCatalog(sa, env.CATALOG_SPREADSHEET_ID);
+        return Response.json({ entries });
+      } catch (err) {
+        const e = err as LedgerError;
+        return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/api/ledger/headers") {
+      const target = await resolveTarget();
+      if (target instanceof Response) return target;
+      const sa = serviceAccount(env)!;
+      try {
+        const headers = await detectHeaders(sa, target.spreadsheetId);
+        return Response.json({ spreadsheetId: target.spreadsheetId, eventCode: target.eventCode, headers });
+      } catch (err) {
+        const e = err as LedgerError;
+        return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+      }
+    }
+
+    // 名簿マッピング読取（MAPPER の既存設定表示用）
+    if (url.pathname === "/api/mapping" && request.method === "GET") {
+      const target = await resolveTarget();
+      if (target instanceof Response) return target;
+      const sa = serviceAccount(env)!;
+      try {
+        const mapping = await readMapping(sa, target.spreadsheetId);
+        return Response.json({ spreadsheetId: target.spreadsheetId, eventCode: target.eventCode, mapping });
+      } catch (err) {
+        const e = err as LedgerError;
+        return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+      }
+    }
+
+    // 名簿マッピング書込（MAPPER の保存先＝名簿の「設定」タブ）
+    if (url.pathname === "/api/mapping" && request.method === "POST") {
+      const target = await resolveTarget();
+      if (target instanceof Response) return target;
+      const sa = serviceAccount(env)!;
+      let body: { mapping?: LedgerMapping };
+      try {
+        body = (await request.json()) as { mapping?: LedgerMapping };
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+      const m = body.mapping;
+      if (!m || typeof m.sheetName !== "string" || typeof m.numberColumn !== "string" ||
+          m.sheetName.trim() === "" || m.numberColumn.trim() === "") {
+        return Response.json(
+          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns? } が必要です" },
+          { status: 400 },
+        );
+      }
+      const normalized: LedgerMapping = {
+        sheetName: m.sheetName.trim(),
+        numberColumn: m.numberColumn.trim(),
+        keyColumn: (typeof m.keyColumn === "string" ? m.keyColumn : m.numberColumn).trim() || m.numberColumn.trim(),
+        displayColumns: Array.isArray(m.displayColumns) ? m.displayColumns.map((x) => String(x).trim()).filter(Boolean) : [],
+        printColumns: Array.isArray(m.printColumns) ? m.printColumns.map((x) => String(x).trim()).filter(Boolean) : [],
+      };
+      try {
+        await writeMapping(sa, target.spreadsheetId, normalized);
+        return Response.json({ ok: true, spreadsheetId: target.spreadsheetId, eventCode: target.eventCode, mapping: normalized });
+      } catch (err) {
+        const e = err as LedgerError;
+        return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+      }
+    }
+
+    // 一時 admin（M3 テストの seed/cleanup 用・HUB_TOKEN ゲート・検証後に除去）
+    // op: append {values} / read / deleteByPrefix {prefix, column?}
+    if (url.pathname === "/api/admin/rows") {
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      const eventCode = url.searchParams.get("event") ?? undefined;
+      const spreadsheetId =
+        url.searchParams.get("spreadsheetId") ?? (await resolveLedgerId(env, sa, eventCode));
+      if (!spreadsheetId) return Response.json({ error: "resolve failed" }, { status: 503 });
+      let body: { op?: string; sheetName?: string; values?: string[][]; prefix?: string; column?: number; range?: string };
+      try {
+        body = (await request.json()) as typeof body;
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+      const sheetName = body.sheetName ?? "";
+      try {
+        if (body.op === "append" && Array.isArray(body.values)) {
+          await appendValues(sa, spreadsheetId, sheetName, body.values);
+          return Response.json({ ok: true, appended: body.values.length });
+        }
+        if (body.op === "read") {
+          const rows = await getValues(sa, spreadsheetId, `${sheetName}!1:1000`);
+          return Response.json({ ok: true, values: rows });
+        }
+        if (body.op === "deleteByPrefix" && typeof body.prefix === "string") {
+          const deleted = await deleteRowsByPrefix(sa, spreadsheetId, sheetName, body.prefix, body.column ?? 0);
+          return Response.json({ ok: true, deleted });
+        }
+        // 一括クリア（1 サブリクエスト・大量行の cleanup 用。deleteByPrefix は行ごとに叩くため上限あり）
+        if (body.op === "clearRange" && typeof body.range === "string") {
+          await clearValues(sa, spreadsheetId, body.range);
+          return Response.json({ ok: true, cleared: body.range });
+        }
+        return Response.json({ error: "unknown op" }, { status: 400 });
+      } catch (err) {
+        const e = err as LedgerError;
+        return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+      }
+    }
+
+    // POST /api/event/:eventId/checkin — 受付記録（M3）
+    // 流れ: 照合(番号) → 冪等判定(DO claim) → 受付ログ追記(氏名なし) → 印刷キュー投入(DO)
+    const checkinMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/checkin$/);
+    if (checkinMatch && request.method === "POST") {
+      const eventId = checkinMatch[1];
+      const sa = serviceAccount(env);
+      if (!sa) {
+        return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      }
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) {
+        return Response.json({ error: `イベント '${eventId}' を解決できません` }, { status: 503 });
+      }
+      const mapping = await readMapping(sa, ledgerId);
+      if (!mapping) {
+        return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
+      }
+      let body: { number?: string; window?: string };
+      try {
+        body = (await request.json()) as { number?: string; window?: string };
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+      const number = String(body.number ?? "").trim();
+      const windowNo = String(body.window ?? "").trim();
+      if (!number) {
+        return Response.json({ error: "number は必須です" }, { status: 400 });
+      }
+
+      // ① 照合: 番号列で参加者行を検索
+      const match = await findParticipantByNumber(sa, ledgerId, mapping, number);
+      if (!match) {
+        return Response.json({ status: "unknown", number, message: "該当する申込番号がありません。要ヒアリング窓口へ誘導してください" });
+      }
+
+      // 券面・表示用のフィールド assembled（display + print 列の値）
+      const fields: Record<string, string> = {};
+      const allCols = [...new Set([...mapping.displayColumns, ...mapping.printColumns])];
+      for (const col of allCols) {
+        const i = match.headers.indexOf(col);
+        if (i >= 0) fields[col] = match.row[i] ?? "";
+      }
+
+      // ② 冪等判定: DO のアトミック claim（同一番号の二重記録・二重印刷を防止）
+      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+      const claimRes = await stub.fetch(new Request(`https://do.internal/claim?id=${encodeURIComponent(number)}`));
+      const claim = (await claimRes.json()) as { claimed?: boolean };
+      if (claim.claimed === false) {
+        return Response.json({ status: "done", number, message: "記録済みです。「印刷済みです」と案内してください" });
+      }
+
+      // ③ 受付ログ追記（番号・日時・窓口・結果のみ。氏名は書かない）
+      await ensureReceptionLog(sa, ledgerId);
+      await appendCheckinLog(sa, ledgerId, [number, new Date().toISOString(), windowNo, "recorded"]);
+
+      // ④ 印刷キュー投入（券面スナップショットは DO メモリのみ・終了時破棄）
+      const enqueueRes = await stub.fetch(
+        new Request("https://do.internal/enqueue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fields: { ...fields, 窓口: windowNo, 到着時刻: new Date().toISOString() },
+          }),
+        }),
+      );
+      const enq = (await enqueueRes.json()) as { job?: { id: string; status: string } };
+
+      return Response.json({
+        status: "recorded",
+        number,
+        fields,
+        job: enq.job ?? null,
+        message: "記録しました。印刷完了まで少しお待ちください",
+      });
+    }
+
+    // GET /api/event/:eventId/search?q= — QR 不在時の SCAN 一覧検索（M3）
+    const searchMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/search$/);
+    if (searchMatch && request.method === "GET") {
+      const eventId = searchMatch[1];
+      const sa = serviceAccount(env);
+      if (!sa) {
+        return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      }
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) {
+        return Response.json({ error: `イベント '${eventId}' を解決できません` }, { status: 503 });
+      }
+      const mapping = await readMapping(sa, ledgerId);
+      if (!mapping) {
+        return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
+      }
+      const q = url.searchParams.get("q") ?? "";
+      const matches = await searchParticipants(sa, ledgerId, mapping, q);
+      const out = matches.map(({ headers, row }) => {
+        const nIdx = headers.indexOf(mapping.numberColumn);
+        const rec: Record<string, string> = {};
+        for (const col of mapping.displayColumns) {
+          const i = headers.indexOf(col);
+          if (i >= 0) rec[col] = row[i] ?? "";
+        }
+        return { number: nIdx >= 0 ? (row[nIdx] ?? "") : "", fields: rec };
+      });
+      return Response.json({ query: q, matches: out });
+    }
+
+    // POST /api/event/:eventId/enroll — 当日登録（M6）
+    // 受付番号自動採番 → 名簿に行追加 → 印刷キュー投入 → 受付ログ追記（氏名なし）
+    const enrollMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/enroll$/);
+    if (enrollMatch && request.method === "POST") {
+      const eventId = enrollMatch[1];
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) return Response.json({ error: `イベント '${eventId}' を解決できません` }, { status: 503 });
+      const mapping = await readMapping(sa, ledgerId);
+      if (!mapping) return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
+
+      let body: { values?: Record<string, string>; window?: string };
+      try {
+        body = (await request.json()) as { values?: Record<string, string>; window?: string };
+      } catch {
+        return Response.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+      const input = body.values ?? {};
+      const windowNo = String(body.window ?? "").trim();
+
+      // 名簿の現行行を読み、ヘッダー＋既存番号を確認
+      const rows = await getValues(sa, ledgerId, `${mapping.sheetName}!1:1000`);
+      const headers = rows[0] ?? [];
+      const numIdx = headers.indexOf(mapping.numberColumn);
+      if (numIdx < 0) {
+        return Response.json(
+          { error: `番号列 '${mapping.numberColumn}' が '${mapping.sheetName}' にありません（MAPPER 設定を確認）` },
+          { status: 400 },
+        );
+      }
+      // 受付番号を自動採番（既存の末尾数字の最大値 +1・3 ゼルメ埋め）
+      let max = 0;
+      for (const r of rows.slice(1)) {
+        const m = String(r[numIdx] ?? "").match(/(\d+)\s*$/);
+        if (m) max = Math.max(max, parseInt(m[1], 10));
+      }
+      const number = String(max + 1).padStart(3, "0");
+
+      // ヘッダー順に新行を構築（番号列は採番値・他は入力値または空）
+      const row = headers.map((h, i) => (i === numIdx ? number : String(input[h] ?? "")));
+
+      // 名簿に行を追加
+      await appendValues(sa, ledgerId, mapping.sheetName, [row]);
+
+      // 券面フィールド（表示＋印刷列）
+      const fields: Record<string, string> = {};
+      const allCols = [...new Set([...mapping.displayColumns, ...mapping.printColumns])];
+      for (const col of allCols) {
+        const i = headers.indexOf(col);
+        if (i >= 0) fields[col] = row[i] ?? "";
+      }
+
+      // 印刷キュー投入（DO）
+      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+      const enqueueRes = await stub.fetch(
+        new Request("https://do.internal/enqueue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: { ...fields, 窓口: windowNo, 到着時刻: new Date().toISOString() } }),
+        }),
+      );
+      const enq = (await enqueueRes.json()) as { job?: { id: string; status: string } };
+
+      // 受付ログ追記（番号・日時・窓口・結果 のみ）
+      await ensureReceptionLog(sa, ledgerId);
+      await appendCheckinLog(sa, ledgerId, [number, new Date().toISOString(), windowNo, "当日登録"]);
+
+      return Response.json({ status: "enrolled", number, fields, job: enq.job ?? null });
+    }
+
+    // /api/event/:eventId/... → EventRoom DO へ仲介
+    const eventMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/(.*)$/);
+    if (eventMatch) {
+      const eventId = eventMatch[1];
+      const subPath = eventMatch[2];
+      // /claim は内部専用（外部から番号を先取りさせないため遮断）
+      if (subPath === "claim") {
+        return Response.json({ error: "internal only" }, { status: 404 });
+      }
+      const id = env.EVENT_ROOM.idFromName(eventId);
+      const stub = env.EVENT_ROOM.get(id);
+      return stub.fetch(new Request(`https://do.internal/${subPath}${url.search}`, request));
+    }
+
+    return Response.json({ error: "not found" }, { status: 404 });
+}
+
+// 最上位の受け: 捕捉されなかった例外も JSON で返す（HTML エラーページを出さない）。
+// 429/5xx（Sheets quota 超過など）は retry:true を付けてクライアント側の再試行を促す。
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      return await handle(request, env);
+    } catch (err) {
+      const e = err instanceof LedgerError ? err : null;
+      const status = e?.status ?? 500;
+      const retry = status === 429 || status >= 500;
+      return Response.json({ error: e?.message ?? String(err), retry }, { status });
+    }
+  },
+};

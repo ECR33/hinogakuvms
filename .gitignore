@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.dev.vars
+.wranglerstate/
+secrets/
+runner/src/printers/print-log.txt
