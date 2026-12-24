@@ -158,9 +158,13 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 ### ⚠ ログイン成立の前提（未確認・要ユーザー操作）
 
 1. **Supabase の Redirect URLs 登録**: Dashboard → Authentication → URL Configuration に
-   **`https://vms.hinogakuenpta.org/`**（カスタムドメイン・2026-12-25 決定。workers.dev URL も
-   併存させるなら `https://hinogaku-hub.hinogakupta.workers.dev/` も追加しておくと安全）を
-   追加しないと Google ログインのリダイレクトが拒否される可能性大。
+   **`https://vms.hinogakuenpta.org/*`**（ワイルドカード1本で `/` と `/catalog` をカバー・推奨）を
+   追加する。ページは **current URL をそのまま `redirectTo` として要求する**（supabase-js の
+   ブラウザ内完結方式・`detectSessionInUrl` が `?code=` を自動処理）ため、
+   **`…/api/auth-callback` のような別ルートは不要**（Nuxt 方式の hinogakuforms/slack2mail と異なる）。
+   不一致のままだと Supabase が **Site URL（slack2mail）へフォールバック**し、
+   ログインしても slack2mail に飛ばされる（2026-12-25 に実発生・修正手順はここ）。
+   workers.dev URL も使うなら `https://hinogaku-hub.hinogakupta.workers.dev/*` も追加。
 2. **役員の membership**: テストに使う Google アカウントが `hinogaku` tenant の
    `tenant_users` 会員であること（非会員なら 403「会員ではありません」が正しく出ます）。
 
