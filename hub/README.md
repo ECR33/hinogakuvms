@@ -76,7 +76,7 @@ M3 テストの seed/cleanup とリハーサル清理に使用。**イベント�
 ## 実装メモ（ハマりどころ・追記）
 
 - **Google Sheets read quota = 60/分/ユーザー**（429 RESOURCE_EXHAUSTED）。チェックインごとに full-sheet read が発生するため、burst 時超过する。缓存（mapping 5分・ログ存在 10分・catalog 5分）で緩和済み。
-- ** disk 上の SA 鍵は Google 側で無効**（`invalid_grant`）。有効な鍵は **Worker secret の GOOGLE_PRIVATE_KEY のみ**（指紋 5f4a1a29…、disk のものは 9765f332…）。ローカルから Sheets を直接叩く脚本は動かない → 運用はすべて HUB 経由。**disk の service-account.json は要差し替え**（未解決・要ユーザー対応）。
+- **SA 鍵は 2 本とも有効**（2026-12-24 実測確認）: ① Worker secret の GOOGLE_PRIVATE_KEY（指紋 5f4a1a29…・本番 HUB が使用中）② `secrets/service-account.json`（指紋 9765f332…・ユーザー保管・2026-12-24 に token 発行 200 + catalog/名簿読取 200 を確認）。以前 disk 鍵が `invalid_grant` になった事象は再現せず、**現在はこの 2 本どちらも同一个 SA（slack2mail@…）として動作**。ローカル脚本は secrets/service-account.json を直接使用可（node:crypto で JWT 署名・WebCrypto importKey は使用しない）。
 - `deleteDimension`（batchUpdate）はドキュメント通りの形式でも 400 を返す事象あり → `deleteRowsByPrefix` は `clearValues` フォールバック（セルを空にする・行は残るが trailing 空行は読取で省略され append が reuse する）。
 
 ## 実装メモ（ハマりどころ）
@@ -96,7 +96,7 @@ M3 テストの seed/cleanup とリハーサル清理に使用。**イベント�
 ```
 npx wrangler secret put HUB_TOKEN              # 値は ../secrets/hub-token.txt
 npx wrangler secret put GOOGLE_CLIENT_EMAIL    # slack2mail@hinogakuenpta.iam.gserviceaccount.com
-npx wrangler secret put GOOGLE_PRIVATE_KEY     # 有効な鍵は現行 secret の値のみ（disk の service-account.json は無効鍵・2026-12-24 判明）
+npx wrangler secret put GOOGLE_PRIVATE_KEY     # どちらの鍵でも有効（2026-12-24 実測）。現行 secret は 5f4a1a29…、secrets/service-account.json は 9765f332…
 ```
 
 ### LEDGER の指し先（2026-12-23 方針変更）
@@ -151,6 +151,6 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 
 1. M5 仕様決定（QR 中身・窓口・トークン配置）→ hinotike 側実装（案 B の専用ページが低リスク）
 2. 実機リハーサル（スマホ 3 台 + プリンタ + 本番データ 100 名）
-3. disk SA 鍵の差し替え（無効鍵 9765f332… → 有効鍵。Worker secret と一致させる）
+3. ~~disk SA 鍵の差し替え~~ **完了**（2026-12-24: secrets/service-account.json を確認・動作実測済み）
 4. 印刷バックエンド実機化（brother 等・runner/src/printers/ 差し替え点あり）
 5. 本番運用判断: 一時 admin エンドポイント（/api/admin/rows）の除去 or 保護強化
