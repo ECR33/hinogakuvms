@@ -151,9 +151,10 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 | catalog メンテ `/catalog` | 新規。役員ログイン必須で catalog 行の一覧・追加・更新（`POST /api/ledger/catalog` upsert・書込時は cache 即時無効化・監査ログに email 出力） |
 | `GET /api/whoami` | 認証状況（トークン `{via:"token"}` / 役員 JWT `{via:"jwt", email, tenant}`） |
 | 管理系 API ゲート | `HUB_TOKEN`（移行期間 fallback・マシン用）**または** 役員 JWT（`src/auth.ts`: JWKS 署名検証＋membership はユーザー自身のトークン+RLS で照合・service role 不使用） |
-| イベント系 API | `/api/event/*` は **HUB_TOKEN のまま**（RUNNER 用。hinotike スキャン担当 JWT は M5 で追加） |
+| イベント系 API | `/api/event/*` は **HUB_TOKEN のまま**（RUNNER 用。hinotike スキャン担当 JWT は M5 で追加）。**例外的に `enroll` は役員操作 → 役員 JWT も受理**（2026-12-25） |
+| MAPPER/ENROLL ページ | **役員ログイン対応**（2026-12-25）: ログイン済み（hinogaku 会員）なら **HUB_TOKEN 入力は不要**（JWT を API に付与・トークン欄は非表示）。未ログイン時は従来のトークン入力のまま（fallback） |
 | vars | `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`（wrangler.toml・**公開前提の値のみ**。service role 键は置かない） |
-| 検証 | API 側は実測済み（whoami 3 系統・catalog insert/update/検証/cleanup・fake JWT 401）。ページは描画確認済み。**役員の実ログイン確認は未実施**（下記前提あり） |
+| 検証 | API 側は実測済み（whoami 3 系統・catalog insert/update/検証/cleanup・fake JWT 401・enroll のトークン/無認証 401）。ページは描画＋注入確認済み。**役員の実ログイン確認は未実施**（下記前提あり） |
 
 ### ⚠ ログイン成立の前提（未確認・要ユーザー操作）
 

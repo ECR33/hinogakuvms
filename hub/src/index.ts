@@ -20,6 +20,7 @@
  *     役員 JWT（slack2mail Supabase・hinogaku tenant membership・src/auth.ts）。
  *   - イベント系 API（/api/event/*）: 当面 HUB_TOKEN のまま（RUNNER 用・
  *     hinotike スキャン担当 JWT は M5 で追加）。
+ *     例外的に **enroll は役員操作 → 役員 JWT も受理**（2026-12-25）。
  */
 
 import {
@@ -145,16 +146,22 @@ async function handle(request: Request, env: Env): Promise<Response> {
       });
     }
 
-    // MAPPER 管理画面（静的ページ・API 呼び出しはトークン必須）
+    // MAPPER 管理画面（静的ページ・役員ログイン or トークンで API 呼び出し）
     if (url.pathname === "/mapper") {
-      return new Response(MAPPER_HTML, {
+      const html = MAPPER_HTML
+        .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
+        .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
+      return new Response(html, {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
 
-    // ENROLL 当日登録ページ（静的ページ・API 呼び出しはトークン必須）
+    // ENROLL 当日登録ページ（静的ページ・役員ログイン or トークンで API 呼び出し）
     if (url.pathname === "/enroll") {
-      return new Response(ENROLL_HTML, {
+      const html = ENROLL_HTML
+        .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
+        .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
+      return new Response(html, {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
@@ -203,9 +210,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // 認証ゲート（2026-12-25 刷新）:
     // - イベント系 API（/api/event/*）: HUB_TOKEN のまま（RUNNER・マシン用。
     //   hinotike スキャン担当 JWT は M5 で追加）
+    //   例外的に enroll は役員操作 → 役員 JWT も受理
     // - 管理系 API: HUB_TOKEN（移行期間 fallback）または役員 JWT
     let officerEmail: string | undefined;
-    if (url.pathname.startsWith("/api/event/")) {
+    const isEnrollPath = /^\/api\/event\/[^/]+\/enroll$/.test(url.pathname);
+    if (url.pathname.startsWith("/api/event/") && !isEnrollPath) {
       if (!checkAuth(request, env)) return unauthorized();
     } else {
       const who = await requireAuth(request, env);
