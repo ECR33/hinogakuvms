@@ -17,3 +17,10 @@ new_sqlite_classes = ["EventRoom"]
 #   npx wrangler secret put GOOGLE_CLIENT_EMAIL  # サービスアカウントメール
 #   npx wrangler secret put GOOGLE_PRIVATE_KEY   # サービスアカウント秘密鍵(PKMCS8 PEM)
 #   npx wrangler secret put SPREADSHEET_ID       # LEDGER の Spreadsheet ID
+
+# vars（公開情報・コミット可）: slack2mail と同一 Supabase プロジェクトの役員認証用。
+# publishable key は anon 键の新形式で「公開前提」の値（secret ではない）。
+# service role 键は絶対に置かないこと。
+[vars]
+SUPABASE_URL = "https://ekthiamerkjgnqxdzlih.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ygAHS-nun5vo3AuQQEXMrA_QT86f0jK"

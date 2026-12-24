@@ -180,6 +180,31 @@ export async function readCatalog(
     .filter((e) => e.eventCode !== "" && e.spreadsheetId !== "");
 }
 
+/**
+ * catalog 帳簿の1行を upsert（event_code 一致で更新・無ければ末尾追加）。
+ * catalog メンテ画面（/catalog）の保存先。列は event_code|spreadsheet_id|title|status。
+ */
+export async function writeCatalogRow(
+  sa: ServiceAccount,
+  catalogId: string,
+  entry: CatalogEntry,
+): Promise<"updated" | "inserted"> {
+  const rows = await getValues(sa, catalogId, "catalog!1:200");
+  // eventCode 一致行を探す（1行目ヘッダーは除外）
+  for (let i = 1; i < rows.length; i++) {
+    if ((rows[i][0] ?? "").trim() === entry.eventCode) {
+      await updateValues(sa, catalogId, `catalog!A${i + 1}:D${i + 1}`, [
+        [entry.eventCode, entry.spreadsheetId, entry.title, entry.status],
+      ]);
+      return "updated";
+    }
+  }
+  await appendValues(sa, catalogId, "catalog", [
+    [entry.eventCode, entry.spreadsheetId, entry.title, entry.status],
+  ]);
+  return "inserted";
+}
+
 // ---- 名簿マッピング（MAPPER の出力・各名簿の「設定」タブに保存） ----
 
 export interface LedgerMapping {

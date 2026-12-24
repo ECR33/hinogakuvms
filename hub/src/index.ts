@@ -2,20 +2,30 @@
  * HUB — Cloudflare Workers エントリポイント
  *
  * 公開ルート:
- *   GET  /mapper               MAPPER 管理画面（列割当 UI・静的ページ）
- *   GET  /api/ledger/catalog   カタログ帳簿の一覧（イベント→Spreadsheet 対応）
- *   GET  /api/ledger/headers   LEDGER の全シート先頭行を検出（?event=<code> でカタログ解決）
- *   GET  /api/mapping          名簿の「設定」タブからマッピング読取（?event=<code>）
- *   POST /api/mapping          マッピングを名簿の「設定」タブへ書込（?event=<code>）
+ *   GET  /                    ランディング（役員ログイン・operation 選択・静的ページ）
+ *   GET  /mapper              MAPPER 管理画面（列割当 UI・静的ページ）
+ *   GET  /enroll              ENROLL 当日登録（静的ページ）
+ *   GET  /catalog             catalog メンテ画面（静的ページ）
+ *   GET  /api/whoami          認証状況（HUB_TOKEN or 役員 JWT）
+ *   GET  /api/ledger/catalog  カタログ帳簿の一覧（イベント→Spreadsheet 対応）
+ *   POST /api/ledger/catalog  catalog 行の upsert（役員 or トークン）
+ *   GET  /api/ledger/headers  LEDGER の全シート先頭行を検出（?event=<code> でカタログ解決）
+ *   GET  /api/mapping         名簿の「設定」タブからマッピング読取（?event=<code>）
+ *   POST /api/mapping         マッピングを名簿の「設定」タブへ書込（?event=<code>）
  *   ANY  /api/event/:eventId/*  EventRoom DO への仲介（M3/M4 で Scan・Runner が利用）
- *   GET  /api/health           稼働確認
+ *   GET  /api/health          稼働確認
  *
- * 認証: Authorization: Bearer <HUB_TOKEN>（secret）。HUB_TOKEN 未設定時は全 API拒否。
+ * 認証（2026-12-25 刷新・docs/auth-login-design.md 準拠）:
+ *   - 管理系 API・ページ: HUB_TOKEN（移行期間 fallback・マシン用）または
+ *     役員 JWT（slack2mail Supabase・hinogaku tenant membership・src/auth.ts）。
+ *   - イベント系 API（/api/event/*）: 当面 HUB_TOKEN のまま（RUNNER 用・
+ *     hinotike スキャン担当 JWT は M5 で追加）。
  */
 
 import {
   detectHeaders,
   readCatalog,
+  writeCatalogRow,
   readMapping,
   writeMapping,
   getValues,
@@ -30,8 +40,11 @@ import {
   type ServiceAccount,
   type LedgerMapping,
 } from "./sheets";
+import { checkOfficer, VMS_TENANT_SLUG } from "./auth";
 import { MAPPER_HTML } from "./mapper-ui";
 import { ENROLL_HTML } from "./enroll-ui";
+import { LANDING_HTML } from "./landing-ui";
+import { CATALOG_HTML } from "./catalog-ui";
 export { EventRoom } from "./event-room";
 
 interface Env {
@@ -42,6 +55,9 @@ interface Env {
   SPREADSHEET_ID?: string;
   /** カタログ帳簿（イベント→Spreadsheet の対応表）。未設定なら SPREADSHEET_ID を直接使用 */
   CATALOG_SPREADSHEET_ID?: string;
+  /** slack2mail と同一の Supabase プロジェクト（役員認証・公開鍵のみ・secret ではない） */
+  SUPABASE_URL?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
 }
 
 /** カタログ解決の缓存（isolate メモリ・5分 TTL） */
@@ -55,6 +71,37 @@ function checkAuth(request: Request, env: Env): boolean {
   if (!env.HUB_TOKEN) return false;
   const auth = request.headers.get("Authorization") ?? "";
   return auth === `Bearer ${env.HUB_TOKEN}`;
+}
+
+/** 認証通過者の情報（役員 JWT なら email・トークンなら via のみ） */
+interface AuthWho {
+  email?: string;
+  via: "token" | "jwt";
+}
+
+/**
+ * 管理系 API のゲート: HUB_TOKEN（移行期間 fallback・マシン用）または
+ * 役員 JWT（slack2mail Supabase・hinogaku tenant membership）。
+ */
+async function requireAuth(request: Request, env: Env): Promise<AuthWho | Response> {
+  const auth = request.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return unauthorized();
+  const token = auth.slice(7).trim();
+  if (env.HUB_TOKEN && token === env.HUB_TOKEN) return { via: "token" };
+  // JWT 形状（3分割）なら役員検証 Attempt
+  if (token.split(".").length === 3) {
+    const chk = await checkOfficer(token, env);
+    if (chk.ok) return { email: chk.identity.email, via: "jwt" };
+    return Response.json(
+      {
+        error: chk.reason === "not-member" ? `${VMS_TENANT_SLUG} テナントの会員ではありません` : "unauthorized",
+        reason: chk.reason,
+        detail: chk.detail,
+      },
+      { status: chk.reason === "not-member" ? 403 : 401 },
+    );
+  }
+  return unauthorized();
 }
 
 function serviceAccount(env: Env): ServiceAccount | null {
@@ -112,7 +159,59 @@ async function handle(request: Request, env: Env): Promise<Response> {
       });
     }
 
-    if (!checkAuth(request, env)) return unauthorized();
+    // ランディング（役員ログイン・operation 選択）— Supabase 設定を注入して配信
+    if (url.pathname === "/") {
+      const html = LANDING_HTML
+        .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
+        .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
+      return new Response(html, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    // catalog メンテ画面（役員向け・ログイン必須）
+    if (url.pathname === "/catalog") {
+      const html = CATALOG_HTML
+        .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
+        .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
+      return new Response(html, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    // 認証状況（ページ側がログイン状態の表示に使用）
+    if (url.pathname === "/api/whoami") {
+      const auth = request.headers.get("Authorization") ?? "";
+      if (!auth.startsWith("Bearer ")) return unauthorized();
+      const token = auth.slice(7).trim();
+      if (env.HUB_TOKEN && token === env.HUB_TOKEN) return Response.json({ via: "token" });
+      if (token.split(".").length === 3) {
+        const chk = await checkOfficer(token, env);
+        if (chk.ok) return Response.json({ via: "jwt", email: chk.identity.email, tenant: VMS_TENANT_SLUG });
+        return Response.json(
+          {
+            error: chk.reason === "not-member" ? `${VMS_TENANT_SLUG} テナントの会員ではありません` : "unauthorized",
+            reason: chk.reason,
+            detail: chk.detail,
+          },
+          { status: chk.reason === "not-member" ? 403 : 401 },
+        );
+      }
+      return unauthorized();
+    }
+
+    // 認証ゲート（2026-12-25 刷新）:
+    // - イベント系 API（/api/event/*）: HUB_TOKEN のまま（RUNNER・マシン用。
+    //   hinotike スキャン担当 JWT は M5 で追加）
+    // - 管理系 API: HUB_TOKEN（移行期間 fallback）または役員 JWT
+    let officerEmail: string | undefined;
+    if (url.pathname.startsWith("/api/event/")) {
+      if (!checkAuth(request, env)) return unauthorized();
+    } else {
+      const who = await requireAuth(request, env);
+      if (who instanceof Response) return who;
+      officerEmail = who.email;
+    }
 
     /** ?event=/ ?spreadsheetId= から対象名簿を解決（失敗時は 503 レスポンス） */
     async function resolveTarget(): Promise<{ spreadsheetId: string; eventCode: string | null } | Response> {
@@ -139,11 +238,44 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return { spreadsheetId, eventCode: eventCode ?? null };
     }
 
-    // カタログ帳簿の一覧（MAPPER 管理画面用・M2）
+    // カタログ帳簿（GET: 一覧・M2 / POST: 行の upsert・2026-12-25 catalog メンテ）
     if (url.pathname === "/api/ledger/catalog") {
       const sa = serviceAccount(env);
       if (!sa || !env.CATALOG_SPREADSHEET_ID) {
+        if (request.method === "POST") {
+          return Response.json({ error: "CATALOG_SPREADSHEET_ID 未設定（catalog モードではありません）" }, { status: 503 });
+        }
         return Response.json({ entries: [], note: "CATALOG_SPREADSHEET_ID 未設定（SPREADSHEET_ID 直指定モード）" });
+      }
+      if (request.method === "POST") {
+        let body: { eventCode?: string; spreadsheetId?: string; title?: string; status?: string };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "invalid JSON body" }, { status: 400 });
+        }
+        const eventCode = (body.eventCode ?? "").trim();
+        const spreadsheetId = (body.spreadsheetId ?? "").trim();
+        const title = (body.title ?? "").trim();
+        const status = (body.status ?? "").trim();
+        if (!eventCode || !spreadsheetId) {
+          return Response.json({ error: "eventCode と spreadsheetId は必須です" }, { status: 400 });
+        }
+        if (!/^[A-Za-z0-9_-]+$/.test(eventCode)) {
+          return Response.json({ error: "eventCode は英数・ハイフン・アンダースコアのみ使用できます" }, { status: 400 });
+        }
+        if (status !== "" && status !== "open" && status !== "closed") {
+          return Response.json({ error: "status は open / closed / 空 のみ使用できます" }, { status: 400 });
+        }
+        try {
+          const result = await writeCatalogRow(sa, env.CATALOG_SPREADSHEET_ID, { eventCode, spreadsheetId, title, status });
+          catalogCache = null; // 書込直後に解決 cache を無効化（5分待たせない）
+          console.log(`catalog ${result} by ${officerEmail ?? "token"}: ${eventCode}`);
+          return Response.json({ ok: true, result, entry: { eventCode, spreadsheetId, title, status } });
+        } catch (err) {
+          const e = err as LedgerError;
+          return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
+        }
       }
       try {
         const entries = await readCatalog(sa, env.CATALOG_SPREADSHEET_ID);
@@ -209,6 +341,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       };
       try {
         await writeMapping(sa, target.spreadsheetId, normalized);
+        console.log(`mapping write by ${officerEmail ?? "token"}: ${target.eventCode ?? target.spreadsheetId}`);
         return Response.json({ ok: true, spreadsheetId: target.spreadsheetId, eventCode: target.eventCode, mapping: normalized });
       } catch (err) {
         const e = err as LedgerError;

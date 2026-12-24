@@ -137,7 +137,30 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 - 受付ログ（LEDGER への追記）は M3 で追加。氏名は書かない（番号・日時・窓口・結果のみ）
 - DO のメモリキューは再起動で消え得る。冪等性の「正」は LEDGER、回復はリプリント（runbook 準拠）
 
-## マイルストーン状況（2026-12-24 時点）
+## 認証刷新（2026-12-25・役員ログイン方式）
+
+`docs/auth-login-design.md` 準拠で **slack2mail と同一の Supabase プロジェクト**（`ekthiamerkjgnqxdzlih`）
+を役員認証に再利用する仕組みを追加。データスコープは **`hinogaku` tenant 固定**（簡易設計）。
+
+| 項目 | 内容 |
+|---|---|
+| ランディング `/` | 新規。Google ログイン（supabase-js CDN・同一 OAuth client）→ `hinogaku` 会員なら catalog/mapper/enroll へのリンク。非会員は所属 tenant を表示して案内 |
+| catalog メンテ `/catalog` | 新規。役員ログイン必須で catalog 行の一覧・追加・更新（`POST /api/ledger/catalog` upsert・書込時は cache 即時無効化・監査ログに email 出力） |
+| `GET /api/whoami` | 認証状況（トークン `{via:"token"}` / 役員 JWT `{via:"jwt", email, tenant}`） |
+| 管理系 API ゲート | `HUB_TOKEN`（移行期間 fallback・マシン用）**または** 役員 JWT（`src/auth.ts`: JWKS 署名検証＋membership はユーザー自身のトークン+RLS で照合・service role 不使用） |
+| イベント系 API | `/api/event/*` は **HUB_TOKEN のまま**（RUNNER 用。hinotike スキャン担当 JWT は M5 で追加） |
+| vars | `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`（wrangler.toml・**公開前提の値のみ**。service role 键は置かない） |
+| 検証 | API 側は実測済み（whoami 3 系統・catalog insert/update/検証/cleanup・fake JWT 401）。ページは描画確認済み。**役員の実ログイン確認は未実施**（下記前提あり） |
+
+### ⚠ ログイン成立の前提（未確認・要ユーザー操作）
+
+1. **Supabase の Redirect URLs 登録**: Dashboard → Authentication → URL Configuration に
+   `https://hinogaku-hub.hinogakupta.workers.dev/`（と `/catalog`）を追加しないと
+   Google ログインのリダイレクトが拒否される可能性大。
+2. **役員の membership**: テストに使う Google アカウントが `hinogaku` tenant の
+   `tenant_users` 会員であること（非会員なら 403「会員ではありません」が正しく出ます）。
+
+## マイルストーン状況（2026-12-25 時点）
 
 - ✅ **M1**: Workers エントリ・LEDGER クライアント・DO・認証
 - ✅ **M2**: MAPPER 管理画面・mapping API
@@ -145,12 +168,14 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 - ✅ **M4**: RUNNER（SSE+ポーリング・直列印刷・mock バックエンド）— 本番実測済み
 - ✅ **M6**: ENROLL 当日登録（自動採番・行追加・印刷キック）— 本番実測済み
 - ✅ **M7**: リハーサル（50 scan・p95 1.2s・GO 判定）— ソフト模擬。実機リハーサルは**未実施**
+- ✅ **認証刷新（役員）**: ランディング・/catalog・JWT 検証・whoami — API 実測済み。**実ログイン確認は前提2点（Redirect URLs・membership）後**
 - 🔶 **M5**: SCAN（hinotike）統合 — 調査完了、`docs/m5-hinotike-integration.md` に計画。**QR 形式・窓口の決め方などの仕様決定待ちで実装保留**
 
 ## 残タスク（ユーザー確認後に）
 
-1. M5 仕様決定（QR 中身・窓口・トークン配置）→ hinotike 側実装（案 B の専用ページが低リスク）
-2. 実機リハーサル（スマホ 3 台 + プリンタ + 本番データ 100 名）
-3. ~~disk SA 鍵の差し替え~~ **完了**（2026-12-24: secrets/service-account.json を確認・動作実測済み）
-4. 印刷バックエンド実機化（brother 等・runner/src/printers/ 差し替え点あり）
+1. **Supabase Redirect URLs 登録＋役員 membership 確認 → 実ログイン確認**（上記 ⚠ 参照）
+2. M5 仕様決定（QR 中身・窓口）→ hinotike 側実装（認証は hinotike 既存をそのまま使用・確定済み）
+3. 実機リハーサル（スマホ 3 台 + プリンタ + 本番データ 100 名）
+4. ~~disk SA 鍵の差し替え~~ **完了**（2026-12-24: secrets/service-account.json を確認・動作実測済み）
+5. 印刷バックエンド実機化（brother 等・runner/src/printers/ 差し替え点あり）
 5. 本番運用判断: 一時 admin エンドポイント（/api/admin/rows）の除去 or 保護強化
