@@ -2,7 +2,10 @@
 
 受付システム「心臓部」の Cloudflare Workers 実装。設計は `docs/proposal-core-system.md`（v3）準拠。
 
-**デプロイ済み**: https://hinogaku-hub.hinogakupta.workers.dev
+**デプロイ済み**:
+- **https://vms.hinogakuenpta.org**（カスタムドメイン・2026-12-25 決定。DNS は Cloudflare が自動作成。Supabase Redirect URLs の登録先はここ）
+- https://hinogaku-hub.hinogakupta.workers.dev（workers.dev・RUNNER 含む既存クライアント向けに併存）
+
 LEDGER は catalog 帳簿（`1_0Iuk-...`）経由で各イベントの名簿シートを解決する方式（2026-12-24 方針変更）。
 現在 tfd2026 → フラットシート `1lqb65Z5-...`（受付管理簿）を指し、実データ疎通確認済み。
 
@@ -155,8 +158,9 @@ GET  /api/event/demo1/stream             → SSE 接続確立（": hello" 受信
 ### ⚠ ログイン成立の前提（未確認・要ユーザー操作）
 
 1. **Supabase の Redirect URLs 登録**: Dashboard → Authentication → URL Configuration に
-   `https://hinogaku-hub.hinogakupta.workers.dev/`（と `/catalog`）を追加しないと
-   Google ログインのリダイレクトが拒否される可能性大。
+   **`https://vms.hinogakuenpta.org/`**（カスタムドメイン・2026-12-25 決定。workers.dev URL も
+   併存させるなら `https://hinogaku-hub.hinogakupta.workers.dev/` も追加しておくと安全）を
+   追加しないと Google ログインのリダイレクトが拒否される可能性大。
 2. **役員の membership**: テストに使う Google アカウントが `hinogaku` tenant の
    `tenant_users` 会員であること（非会員なら 403「会員ではありません」が正しく出ます）。
 

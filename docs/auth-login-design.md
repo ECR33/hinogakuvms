@@ -1,8 +1,9 @@
 # 認証設計メモ — 役員ログイン方式への移行（slack2mail 基盤の再利用）
 
-状態: **役員側は実装・デプロイ済み**（2026-12-25・Version 28f09440。API 側実測済み、
+状態: **役員側は実装・デプロイ済み**（2026-12-25・Version c175a0b0。API 側実測済み、
 実ログイン確認は「Supabase Redirect URLs 登録＋役員 membership」の前提後・hub/README.md 参照）。
-M5（スキャン担当 JWT 接続）は仕様決定待ち。
+**公開 URL は `https://vms.hinogakuenpta.org` に決定**（2026-12-25・Cloudflare カスタムドメイン・
+DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（スキャン担当 JWT 接続）は仕様決定待ち。
 
 ## 確定した方向（2026-12-25 ユーザー確認）
 

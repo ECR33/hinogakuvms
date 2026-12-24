@@ -3,6 +3,16 @@ main = "src/index.ts"
 compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]
 
+# カスタムドメイン（2026-12-25 決定: vms.hinogakuenpta.org）。
+# ゾーン hinogakuenpta.org は Cloudflare DNS 上（NS: pam/tadeo）のため、
+# デプロイ時に DNS レコードが自動作成される。
+# workers.dev URL（hinogaku-hub.hinogakupta.workers.dev）も RUNNER 向けに併存させる。
+# Supabase の Redirect URLs には https://vms.hinogakuenpta.org/ を登録する。
+workers_dev = true
+routes = [
+  { pattern = "vms.hinogakuenpta.org", custom_domain = true },
+]
+
 # Durable Objects: イベント単位の直列化ポイント（照合・冪等・印刷キュー）
 [[durable_objects.bindings]]
 name = "EVENT_ROOM"
