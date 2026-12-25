@@ -2,7 +2,7 @@
 // ENROLL（当日登録）: catalog のイベントを選び、名簿ヘッダーから動的フォームを生成。
 // 窓口を入力して登録 → hub が受付番号自動採番・名簿行追加・印刷キュー投入・受付ログ追記。
 // 番号列は自動採番（入力無効）。認証（役員）と membership は middleware が担保。
-interface CatalogEntry { eventCode: string; spreadsheetId: string }
+interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping { numberColumn?: string }
 
@@ -127,7 +127,10 @@ onMounted(loadCatalog)
       <label class="field-label">イベント（catalog）</label>
       <select v-model="selectedEvent" class="field-input">
         <option value="" disabled>選択してください</option>
-        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
+        <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
+        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">
+          {{ e.eventCode }}{{ e.title ? ` — ${e.title}` : '' }}
+        </option>
       </select>
       <button class="btn mt-2" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
         <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}

@@ -2,7 +2,7 @@
 // MAPPER: catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てる。
 // 保存先は各名簿の「設定」タブ（/api/mapping → hub /api/mapping へプロキシ）。
 // 認証（役員）と membership は middleware が担保。
-interface CatalogEntry { eventCode: string; spreadsheetId: string }
+interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping {
   sheetName: string
@@ -152,7 +152,10 @@ onMounted(loadCatalog)
       <label class="field-label">イベント（catalog）</label>
       <select v-model="selectedEvent" class="field-input">
         <option value="" disabled>選択してください</option>
-        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
+        <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
+        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">
+          {{ e.eventCode }}{{ e.title ? ` — ${e.title}` : '' }}
+        </option>
       </select>
       <button class="btn mt-2" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
         <span v-if="loadingEvent" class="spinner mr-1" aria-hidden="true" />{{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
