@@ -137,35 +137,38 @@ onMounted(loadCatalog)
 
     <div class="card mb-4">
       <h2 class="mb-2 text-sm font-semibold">現在の catalog</h2>
-      <!-- spreadsheet_id が長い行があるとスマホで横にはみ出すため、表は横スクロールに収める -->
-      <div v-if="entries.length" class="overflow-x-auto">
-        <table class="w-full text-xs">
-        <thead>
-          <tr class="bg-gray-100">
-            <th class="border p-1 text-left">event_code</th>
-            <th class="border p-1 text-left">spreadsheet_id</th>
-            <th class="border p-1 text-left">title</th>
-            <th class="border p-1 text-left">status</th>
-            <th class="border p-1 text-left">シート</th>
-            <th class="border p-1 text-left">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="e in entries" :key="e.eventCode">
-            <td class="border p-1">{{ e.eventCode }}</td>
-            <td class="border p-1 font-mono">{{ e.spreadsheetId }}</td>
-            <td class="border p-1">{{ e.title }}</td>
-            <td class="border p-1">{{ e.status }}</td>
-            <td class="border p-1 whitespace-nowrap">
-              <a v-if="e.spreadsheetId.trim()" :href="sheetUrl(e.spreadsheetId)" target="_blank" rel="noopener" class="text-indigo-600 hover:underline">開く ↗</a>
-            </td>
-            <td class="border p-1 whitespace-nowrap">
-              <button class="btn py-1 px-2" @click="editEntry(e)">編集</button>
-              <button class="btn py-1 px-2 ml-1 text-red-600 hover:border-red-500 hover:bg-red-50 hover:text-red-700" @click="removeEntry(e)">削除</button>
-            </td>
-          </tr>
-        </tbody>
-        </table>
+      <!-- 1行=1カード。title が折り返して見づらかったり spreadsheet_id がはみ出したり
+           するテーブル layout を廃し、スマホでも横スクロールなしで読める構成にした。
+           順は event_code → title → spreadsheet_id（省略可）→ status → 操作。 -->
+      <div v-if="entries.length" class="flex flex-col gap-2">
+        <div v-for="e in entries" :key="e.eventCode" class="rounded border border-gray-200 bg-white p-2">
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span class="text-xs font-semibold text-gray-800">{{ e.eventCode }}</span>
+            <span
+              class="rounded px-1.5 py-0.5 text-[10px]"
+              :class="e.status === 'open' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
+            >{{ e.status || '—' }}</span>
+          </div>
+          <!-- title は幅いっぱいで自然に折り返す（min-w-0 で flex 内の伸長を防ぐ） -->
+          <p class="mt-0.5 break-words text-xs text-gray-700">{{ e.title }}</p>
+          <div class="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span v-if="e.spreadsheetId.trim()" class="max-w-[12rem] truncate font-mono text-[10px] text-gray-500">
+              {{ e.spreadsheetId }}
+            </span>
+            <span v-else class="text-[10px] text-gray-400">spreadsheet_id 未設定</span>
+            <span class="flex items-center gap-1 whitespace-nowrap">
+              <a
+                v-if="e.spreadsheetId.trim()"
+                :href="sheetUrl(e.spreadsheetId)"
+                target="_blank"
+                rel="noopener"
+                class="btn py-1 px-2 text-[11px]"
+              >シートを開く ↗</a>
+              <button class="btn py-1 px-2 text-[11px]" @click="editEntry(e)">編集</button>
+              <button class="btn py-1 px-2 text-[11px] text-red-600 hover:border-red-500 hover:bg-red-50 hover:text-red-700" @click="removeEntry(e)">削除</button>
+            </span>
+          </div>
+        </div>
       </div>
       <p v-if="listMsg" class="mt-2 text-xs" :class="listOk ? 'text-green-700' : 'text-red-700'">{{ listMsg }}</p>
       <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
