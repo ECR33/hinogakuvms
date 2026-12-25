@@ -89,7 +89,9 @@ onMounted(loadCatalog)
 
     <div class="card mb-4">
       <h2 class="mb-2 text-sm font-semibold">現在の catalog</h2>
-      <table v-if="entries.length" class="w-full text-xs">
+      <!-- spreadsheet_id が長い行があるとスマホで横にはみ出すため、表は横スクロールに収める -->
+      <div v-if="entries.length" class="overflow-x-auto">
+        <table class="w-full text-xs">
         <thead>
           <tr class="bg-gray-100">
             <th class="border p-1 text-left">event_code</th>
@@ -106,7 +108,8 @@ onMounted(loadCatalog)
             <td class="border p-1">{{ e.status }}</td>
           </tr>
         </tbody>
-      </table>
+        </table>
+      </div>
       <p v-if="listMsg" class="mt-2 text-xs" :class="listOk ? 'text-green-700' : 'text-red-700'">{{ listMsg }}</p>
       <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
         <span v-if="loading" class="spinner mr-1" aria-hidden="true" />{{ loading ? '読み込み中…' : '再読込' }}
