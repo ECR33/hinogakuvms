@@ -20,6 +20,7 @@ export interface ServiceAccount {
 
 export interface SheetMeta {
   title: string;
+  sheetId: number;
   rowCount: number;
   colCount: number;
 }
@@ -112,12 +113,13 @@ async function sheetsRequest(
 export async function listSheets(sa: ServiceAccount, spreadsheetId: string): Promise<SheetMeta[]> {
   const json = (await sheetsRequest(
     sa,
-    `spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title,sheets.properties.gridProperties`,
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title,sheets.properties.sheetId,sheets.properties.gridProperties`,
   )) as {
-    sheets?: { properties: { title: string; gridProperties?: { rowCount?: number; columnCount?: number } } }[];
+    sheets?: { properties: { title: string; sheetId?: number; gridProperties?: { rowCount?: number; columnCount?: number } } }[];
   };
   return (json.sheets ?? []).map((s) => ({
     title: s.properties.title,
+    sheetId: s.properties.sheetId ?? 0,
     rowCount: s.properties.gridProperties?.rowCount ?? 0,
     colCount: s.properties.gridProperties?.columnCount ?? 0,
   }));
@@ -203,6 +205,40 @@ export async function writeCatalogRow(
     [entry.eventCode, entry.spreadsheetId, entry.title, entry.status],
   ]);
   return "inserted";
+}
+
+/**
+ * catalog 帳簿の行を削除する（event_code 一致行を deleteDimension で除去）。
+ * catalog メンテ画面の「削除」ボタン用。見つからなければ 404。
+ */
+export async function deleteCatalogRow(
+  sa: ServiceAccount,
+  catalogId: string,
+  eventCode: string,
+): Promise<number> {
+  const rows = await getValues(sa, catalogId, "catalog!1:200");
+  const idx = rows.findIndex((r, i) => i >= 1 && (r[0] ?? "").trim() === eventCode);
+  if (idx < 0) {
+    throw new LedgerError(`catalog に event_code '${eventCode}' の行がありません`, 404);
+  }
+  const sheets = await listSheets(sa, catalogId);
+  const meta = sheets.find((s) => s.title === "catalog");
+  if (!meta || !meta.sheetId) {
+    throw new LedgerError("catalog シートが見つかりません", 500);
+  }
+  await sheetsRequest(
+    sa,
+    `spreadsheets/${encodeURIComponent(catalogId)}:batchUpdate`,
+    {
+      method: "POST",
+      body: {
+        requests: [
+          { deleteDimension: { sheetId: meta.sheetId, dimension: "ROWS", startIndex: idx, endIndex: idx + 1 } },
+        ],
+      },
+    },
+  );
+  return idx + 1; // 削除した行番号（1-based・人間用表示）
 }
 
 // ---- 名簿マッピング（MAPPER の出力・各名簿の「設定」タブに保存） ----

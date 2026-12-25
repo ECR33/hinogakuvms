@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// catalog メンテ: 一覧＋行の追加/更新（event_code の upsert）。
+// catalog メンテ: 一覧＋行の追加/更新（event_code の upsert）＋行の削除。
 // 認証（役員）と membership は middleware が担保（このページに到達＝hinogaku 会員）。
 // データは /api/catalog（hub /api/ledger/catalog へプロキシ）経由。
 interface CatalogEntry {
@@ -91,6 +91,38 @@ async function save() {
   }
 }
 
+// 既存行をフォームへ読み込んで編集する（保存すると event_code 一致で更新される）
+function editEntry(e: CatalogEntry) {
+  fCode.value = e.eventCode
+  fSheet.value = e.spreadsheetId
+  fTitle.value = e.title
+  fStatus.value = e.status || 'open'
+  saveMsg.value = ''
+  saveOk.value = false
+}
+
+// 行を削除（削除前に確認。成功後に一覧を再読込）
+async function removeEntry(e: CatalogEntry) {
+  if (!window.confirm(`catalog の行「${e.eventCode}」を削除しますか？\n（名簿シート自体は削除されません）`)) return
+  saveMsg.value = ''
+  saveOk.value = false
+  saving.value = true
+  try {
+    const j = await $fetch<{ ok?: boolean; deletedRow?: number }>('/api/catalog', {
+      method: 'DELETE',
+      body: { eventCode: e.eventCode },
+    })
+    saveOk.value = true
+    saveMsg.value = `削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）→ 一覧を再読込します`
+    await loadCatalog()
+  } catch (err) {
+    saveOk.value = false
+    saveMsg.value = `削除失敗: ${errMsg(err)}`
+  } finally {
+    saving.value = false
+  }
+}
+
 onMounted(loadCatalog)
 </script>
 
@@ -115,6 +147,7 @@ onMounted(loadCatalog)
             <th class="border p-1 text-left">title</th>
             <th class="border p-1 text-left">status</th>
             <th class="border p-1 text-left">シート</th>
+            <th class="border p-1 text-left">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -125,6 +158,10 @@ onMounted(loadCatalog)
             <td class="border p-1">{{ e.status }}</td>
             <td class="border p-1 whitespace-nowrap">
               <a v-if="e.spreadsheetId.trim()" :href="sheetUrl(e.spreadsheetId)" target="_blank" rel="noopener" class="text-indigo-600 hover:underline">開く ↗</a>
+            </td>
+            <td class="border p-1 whitespace-nowrap">
+              <button class="btn py-1 px-2" @click="editEntry(e)">編集</button>
+              <button class="btn py-1 px-2 ml-1 text-red-600 hover:border-red-500 hover:bg-red-50 hover:text-red-700" @click="removeEntry(e)">削除</button>
             </td>
           </tr>
         </tbody>

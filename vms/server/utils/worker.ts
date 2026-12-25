@@ -15,7 +15,7 @@ export function hubUrl(): string {
 /** hub の JSON API を叩く。path はクエリ込み可。失敗時は hub の error を statusMessage に運ぶ */
 export async function callHub(
   path: string,
-  opts: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  opts: { method?: 'GET' | 'POST' | 'DELETE'; body?: unknown } = {},
 ): Promise<unknown> {
   const token = getEnv('HUB_TOKEN')
   if (!token) {

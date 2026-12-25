@@ -27,6 +27,7 @@ import {
   detectHeaders,
   readCatalog,
   writeCatalogRow,
+  deleteCatalogRow,
   readMapping,
   writeMapping,
   getValues,
@@ -247,14 +248,35 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return { spreadsheetId, eventCode: eventCode ?? null };
     }
 
-    // カタログ帳簿（GET: 一覧・M2 / POST: 行の upsert・2026-12-25 catalog メンテ）
+    // カタログ帳簿（GET: 一覧・M2 / POST: 行の upsert・2026-12-25 catalog メンテ / DELETE: 行削除・同日）
     if (url.pathname === "/api/ledger/catalog") {
       const sa = serviceAccount(env);
       if (!sa || !env.CATALOG_SPREADSHEET_ID) {
-        if (request.method === "POST") {
+        if (request.method === "POST" || request.method === "DELETE") {
           return Response.json({ error: "CATALOG_SPREADSHEET_ID 未設定（catalog モードではありません）" }, { status: 503 });
         }
         return Response.json({ entries: [], note: "CATALOG_SPREADSHEET_ID 未設定（SPREADSHEET_ID 直指定モード）" });
+      }
+      if (request.method === "DELETE") {
+        let body: { eventCode?: string };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "invalid JSON body" }, { status: 400 });
+        }
+        const eventCode = (body.eventCode ?? "").trim();
+        if (!eventCode) {
+          return Response.json({ error: "eventCode は必須です" }, { status: 400 });
+        }
+        try {
+          const rowIndex = await deleteCatalogRow(sa, env.CATALOG_SPREADSHEET_ID, eventCode);
+          catalogCache = null; // 削除直後に解決 cache を無効化
+          console.log(`catalog deleted row ${rowIndex} by ${officerEmail ?? "token"}: ${eventCode}`);
+          return Response.json({ ok: true, deletedRow: rowIndex, eventCode });
+        } catch (err) {
+          const e = err as LedgerError;
+          return Response.json({ error: e.message, status: e.status ?? 500 }, { status: e.status ?? 500 });
+        }
       }
       if (request.method === "POST") {
         let body: { eventCode?: string; spreadsheetId?: string; title?: string; status?: string };
