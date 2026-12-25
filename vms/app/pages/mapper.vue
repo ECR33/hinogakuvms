@@ -2,7 +2,7 @@
 // MAPPER: catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てる。
 // 保存先は各名簿の「設定」タブ（/api/mapping → hub /api/mapping へプロキシ）。
 // 認証（役員）と membership は middleware が担保。
-interface CatalogEntry { eventCode: string }
+interface CatalogEntry { eventCode: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping {
   sheetName: string
@@ -19,6 +19,10 @@ const loadingList = ref(false)
 const loadingEvent = ref(false)
 
 const selectedEvent = ref('')
+// 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）
+const targetSheetId = computed(
+  () => catalogEntries.value.find((e) => e.eventCode === selectedEvent.value)?.spreadsheetId.trim() ?? '',
+)
 const headersBySheet = ref<Record<string, string[]>>({})
 const sheets = computed(() => Object.keys(headersBySheet.value))
 const colsOf = (sheet: string) => headersBySheet.value[sheet] ?? []
@@ -153,6 +157,9 @@ onMounted(loadCatalog)
       <button class="btn mt-2" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
         <span v-if="loadingEvent" class="spinner mr-1" aria-hidden="true" />{{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
       </button>
+      <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
+        対象名簿シートを開く ↗
+      </a>
       <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
       <p v-if="eventMsg" class="mt-1 text-xs" :class="eventOk ? 'text-green-700' : 'text-red-700'">{{ eventMsg }}</p>
     </div>

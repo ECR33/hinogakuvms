@@ -22,6 +22,9 @@ const fSheet = ref('')
 const fTitle = ref('')
 const fStatus = ref('open')
 
+// フォームに入力中の spreadsheet_id が有効なら、そのシートを開くボタンを出す
+const canOpenFormSheet = computed(() => fSheet.value.trim().length > 10)
+
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
@@ -98,6 +101,7 @@ onMounted(loadCatalog)
             <th class="border p-1 text-left">spreadsheet_id</th>
             <th class="border p-1 text-left">title</th>
             <th class="border p-1 text-left">status</th>
+            <th class="border p-1 text-left">シート</th>
           </tr>
         </thead>
         <tbody>
@@ -106,6 +110,9 @@ onMounted(loadCatalog)
             <td class="border p-1 font-mono">{{ e.spreadsheetId }}</td>
             <td class="border p-1">{{ e.title }}</td>
             <td class="border p-1">{{ e.status }}</td>
+            <td class="border p-1 whitespace-nowrap">
+              <a v-if="e.spreadsheetId.trim()" :href="sheetUrl(e.spreadsheetId)" target="_blank" rel="noopener" class="text-indigo-600 hover:underline">開く ↗</a>
+            </td>
           </tr>
         </tbody>
         </table>
@@ -129,6 +136,9 @@ onMounted(loadCatalog)
         <option value="open">open（受付中）</option>
         <option value="closed">closed（終了）</option>
       </select>
+      <a v-if="canOpenFormSheet" :href="sheetUrl(fSheet)" target="_blank" rel="noopener" class="btn mt-2 mr-2">
+        spreadsheet_id のシートを開く ↗
+      </a>
       <button class="btn-primary mt-2" :disabled="saving" @click="save">
         <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '保存' }}
       </button>

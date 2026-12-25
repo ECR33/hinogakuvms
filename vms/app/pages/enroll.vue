@@ -2,7 +2,7 @@
 // ENROLL（当日登録）: catalog のイベントを選び、名簿ヘッダーから動的フォームを生成。
 // 窓口を入力して登録 → hub が受付番号自動採番・名簿行追加・印刷キュー投入・受付ログ追記。
 // 番号列は自動採番（入力無効）。認証（役員）と membership は middleware が担保。
-interface CatalogEntry { eventCode: string }
+interface CatalogEntry { eventCode: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping { numberColumn?: string }
 
@@ -13,6 +13,10 @@ const loadingList = ref(false)
 const loadingForm = ref(false)
 
 const selectedEvent = ref('')
+// 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）
+const targetSheetId = computed(
+  () => catalogEntries.value.find((e) => e.eventCode === selectedEvent.value)?.spreadsheetId.trim() ?? '',
+)
 const currentHeaders = ref<string[]>([])
 const numberColumn = ref('')
 const formValues = ref<Record<string, string>>({})
@@ -128,6 +132,9 @@ onMounted(loadCatalog)
       <button class="btn mt-2" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
         <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}
       </button>
+      <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
+        対象名簿シートを開く ↗
+      </a>
       <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
       <p v-if="formMsg" class="mt-1 text-xs" :class="formOk ? 'text-green-700' : 'text-red-700'">{{ formMsg }}</p>
     </div>
