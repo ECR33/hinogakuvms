@@ -23,7 +23,9 @@ const operations = [
 
     <div v-if="!loggedIn" class="card">
       <p class="mb-3 text-sm text-gray-700">役員としてログインしてください</p>
-      <button class="btn-primary" :disabled="busy" @click="login">Google でログイン</button>
+      <button class="btn-primary" :disabled="busy" @click="login">
+        <span v-if="busy" class="spinner mr-1" aria-hidden="true" />{{ busy ? 'ログイン処理中…' : 'Google でログイン' }}
+      </button>
     </div>
 
     <div v-else class="card">

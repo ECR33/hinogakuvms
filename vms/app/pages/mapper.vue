@@ -15,6 +15,8 @@ interface Mapping {
 const catalogEntries = ref<CatalogEntry[]>([])
 const catalogMsg = ref('')
 const catalogOk = ref(false)
+const loadingList = ref(false)
+const loadingEvent = ref(false)
 
 const selectedEvent = ref('')
 const headersBySheet = ref<Record<string, string[]>>({})
@@ -39,6 +41,8 @@ function errMsg(e: unknown): string {
 }
 
 async function loadCatalog() {
+  if (loadingList.value) return
+  loadingList.value = true
   catalogMsg.value = ''
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
@@ -48,11 +52,14 @@ async function loadCatalog() {
   } catch (e) {
     catalogOk.value = false
     catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
+  } finally {
+    loadingList.value = false
   }
 }
 
 async function loadEvent() {
-  if (!selectedEvent.value) return
+  if (!selectedEvent.value || loadingEvent.value) return
+  loadingEvent.value = true
   eventMsg.value = ''
   // ヘッダー（シート別）
   try {
@@ -62,6 +69,7 @@ async function loadEvent() {
   } catch (e) {
     eventOk.value = false
     eventMsg.value = `ヘッダー取得失敗: ${errMsg(e)}`
+    loadingEvent.value = false
     return
   }
   // 既存マッピング（あれば読み込み・無ければ新規割当）
@@ -81,12 +89,13 @@ async function loadEvent() {
   } catch {
     /* 既存設定なし＝新規割当 */
   }
-  if (!sheetName.value && sheets.value.length) sheetName.value = sheets.value[0]
+  if (!sheetName.value && sheets.value.length) sheetName.value = sheets.value[0]!
   const cols = colsOf(sheetName.value)
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
   eventOk.value = true
   eventMsg.value = `シート ${sheets.value.length} 件・列読込済${note}`
+  loadingEvent.value = false
 }
 
 function onSheetChange() {
@@ -141,7 +150,9 @@ onMounted(loadCatalog)
         <option value="" disabled>選択してください</option>
         <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
       </select>
-      <button class="btn mt-2" @click="loadEvent">ヘッダー・既存設定を読み込む</button>
+      <button class="btn mt-2" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
+        <span v-if="loadingEvent" class="spinner mr-1" aria-hidden="true" />{{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
+      </button>
       <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
       <p v-if="eventMsg" class="mt-1 text-xs" :class="eventOk ? 'text-green-700' : 'text-red-700'">{{ eventMsg }}</p>
     </div>
@@ -180,7 +191,9 @@ onMounted(loadCatalog)
         </label>
       </div>
 
-      <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">設定タブへ保存</button>
+      <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">
+        <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '設定タブへ保存' }}
+      </button>
       <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
     </div>
   </div>

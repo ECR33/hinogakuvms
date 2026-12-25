@@ -9,6 +9,8 @@ interface Mapping { numberColumn?: string }
 const catalogEntries = ref<CatalogEntry[]>([])
 const catalogMsg = ref('')
 const catalogOk = ref(false)
+const loadingList = ref(false)
+const loadingForm = ref(false)
 
 const selectedEvent = ref('')
 const currentHeaders = ref<string[]>([])
@@ -27,6 +29,8 @@ function errMsg(e: unknown): string {
 }
 
 async function loadCatalog() {
+  if (loadingList.value) return
+  loadingList.value = true
   catalogMsg.value = ''
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
@@ -36,11 +40,14 @@ async function loadCatalog() {
   } catch (e) {
     catalogOk.value = false
     catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
+  } finally {
+    loadingList.value = false
   }
 }
 
 async function loadEvent() {
-  if (!selectedEvent.value) return
+  if (!selectedEvent.value || loadingForm.value) return
+  loadingForm.value = true
   formMsg.value = ''
   // マッピング（番号列の特定）
   try {
@@ -56,6 +63,7 @@ async function loadEvent() {
     if (!first) {
       formOk.value = false
       formMsg.value = 'シートがありません'
+      loadingForm.value = false
       return
     }
     currentHeaders.value = first.headers ?? []
@@ -68,6 +76,8 @@ async function loadEvent() {
   } catch (e) {
     formOk.value = false
     formMsg.value = `ヘッダー取得失敗: ${errMsg(e)}`
+  } finally {
+    loadingForm.value = false
   }
 }
 
@@ -115,7 +125,9 @@ onMounted(loadCatalog)
         <option value="" disabled>選択してください</option>
         <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
       </select>
-      <button class="btn mt-2" @click="loadEvent">フォームを読み込む</button>
+      <button class="btn mt-2" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
+        <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}
+      </button>
       <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
       <p v-if="formMsg" class="mt-1 text-xs" :class="formOk ? 'text-green-700' : 'text-red-700'">{{ formMsg }}</p>
     </div>
@@ -130,7 +142,9 @@ onMounted(loadCatalog)
       <label class="field-label">窓口</label>
       <input v-model="windowNo" class="field-input" placeholder="例: 1" />
 
-      <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">登録して印刷へ</button>
+      <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">
+        <span v-if="submitting" class="spinner mr-1" aria-hidden="true" />{{ submitting ? '登録処理中…' : '登録して印刷へ' }}
+      </button>
       <p v-if="resultMsg" class="mt-2 text-xs" :class="resultOk ? 'text-green-700' : 'text-red-700'">{{ resultMsg }}</p>
     </div>
   </div>

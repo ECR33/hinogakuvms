@@ -15,6 +15,7 @@ const listOk = ref(false)
 const saveMsg = ref('')
 const saveOk = ref(false)
 const saving = ref(false)
+const loading = ref(false)
 
 const fCode = ref('')
 const fSheet = ref('')
@@ -27,6 +28,8 @@ function errMsg(e: unknown): string {
 }
 
 async function loadCatalog() {
+  if (loading.value) return
+  loading.value = true
   listMsg.value = ''
   try {
     const j = await $fetch<{ entries?: CatalogEntry[]; note?: string }>('/api/catalog')
@@ -36,6 +39,8 @@ async function loadCatalog() {
   } catch (e) {
     listOk.value = false
     listMsg.value = `一覧取得失敗: ${errMsg(e)}`
+  } finally {
+    loading.value = false
   }
 }
 
@@ -103,7 +108,9 @@ onMounted(loadCatalog)
         </tbody>
       </table>
       <p v-if="listMsg" class="mt-2 text-xs" :class="listOk ? 'text-green-700' : 'text-red-700'">{{ listMsg }}</p>
-      <button class="btn mt-2" @click="loadCatalog">再読込</button>
+      <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
+        <span v-if="loading" class="spinner mr-1" aria-hidden="true" />{{ loading ? '読み込み中…' : '再読込' }}
+      </button>
     </div>
 
     <div class="card">
@@ -119,7 +126,9 @@ onMounted(loadCatalog)
         <option value="open">open（受付中）</option>
         <option value="closed">closed（終了）</option>
       </select>
-      <button class="btn-primary mt-2" :disabled="saving" @click="save">保存</button>
+      <button class="btn-primary mt-2" :disabled="saving" @click="save">
+        <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '保存' }}
+      </button>
       <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
     </div>
   </div>
