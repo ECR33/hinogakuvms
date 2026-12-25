@@ -39,6 +39,23 @@ function extractSheetId(input: string): string {
   return m ? m[1]! : input.trim()
 }
 
+// フォームが「既存行の編集」状態か（event_code が catalog に既にあるか）で
+// 保存先を明確にする（編集のあとはUpdates、別コードなら新規）。
+const editingExisting = computed(() => {
+  const code = fCode.value.trim()
+  return code !== '' && entries.value.some((e) => e.eventCode === code)
+})
+
+// フォームを空にして「新規作成」状態へ戻す
+function clearForm() {
+  fCode.value = ''
+  fSheet.value = ''
+  fTitle.value = ''
+  fStatus.value = 'open'
+  saveMsg.value = ''
+  saveOk.value = false
+}
+
 async function loadCatalog() {
   if (loading.value) return
   loading.value = true
@@ -180,7 +197,15 @@ onMounted(loadCatalog)
     </div>
 
     <div class="card">
-      <h2 class="mb-2 text-sm font-semibold">行を追加 / 更新（event_code 既存なら更新・無ければ追加）</h2>
+      <h2 class="mb-2 text-sm font-semibold">行を追加 / 更新</h2>
+      <!-- 保存先が「既存行の更新」か「新規追加」かを常に見える化する -->
+      <p v-if="editingExisting" class="mb-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
+        既存行を編集中: <strong>{{ fCode.trim() }}</strong> — 保存すると<strong>この行を更新</strong>します
+        <button class="btn ml-2 py-1 px-2" @click="clearForm">代わりに新規作成（クリア）</button>
+      </p>
+      <p v-else-if="fCode.trim()" class="mb-2 text-xs text-gray-500">
+        新規登録予定（event_code「{{ fCode.trim() }}」は catalog に未存在 → 保存で<strong>行を追加</strong>します）
+      </p>
       <label class="field-label">event_code（英数・ハイフン・アンダースコア）</label>
       <input v-model="fCode" class="field-input" placeholder="例: tfd2026" />
       <label class="field-label">spreadsheet_id（名簿フラットシート。ID・シートURLどちらでもOK — URLは自動でIDを抽出）</label>
