@@ -4,7 +4,7 @@
 // 番号列は自動採番（入力無効）。認証（役員）と membership は middleware が担保。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
-interface Mapping { numberColumn?: string }
+interface Mapping { numberColumn?: string; sheetName?: string }
 
 const catalogEntries = ref<CatalogEntry[]>([])
 const catalogMsg = ref('')
@@ -53,17 +53,26 @@ async function loadEvent() {
   if (!selectedEvent.value || loadingForm.value) return
   loadingForm.value = true
   formMsg.value = ''
-  // マッピング（番号列の特定）
+  // マッピング（番号列＋データシート名の特定）
+  let sheetNameHint = ''
   try {
     const m = await $fetch<{ mapping?: Mapping }>('/api/mapping', { query: { event: selectedEvent.value } })
     numberColumn.value = m.mapping?.numberColumn ?? ''
+    sheetNameHint = m.mapping?.sheetName ?? ''
   } catch {
     /* マッピング未設定でもヘッダーは読む（番号列不明なら hub がエラーを返す） */
   }
-  // ヘッダー（最初のシート）から動的フォーム生成
+  // ヘッダーから動的フォーム生成。
+  // 対象シートは「マッピングの sheetName」を優先する。旧実装は headers[0]（＝名簿の
+  // 先頭シート）を使っていたが、Google 既定の空「シート1」が先頭だと入力欄が 0 列
+  // になりフォームが出なかった（2026-12-26 tfd2026test で実測）。
+  // mapping 無しの場合はヘッダーが非空の最初のシートにフォールバック。
   try {
     const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
-    const first = (j.headers ?? [])[0]
+    const all = j.headers ?? []
+    const first =
+      (sheetNameHint ? all.find((h) => h.sheet === sheetNameHint) : undefined) ??
+      all.find((h) => (h.headers ?? []).length > 0)
     if (!first) {
       formOk.value = false
       formMsg.value = 'シートがありません'
