@@ -125,9 +125,10 @@ async function removeEntry(e: CatalogEntry) {
   saveOk.value = false
   saving.value = true
   try {
+    // eventCode はクエリで送る（DELETE body は Nitro readBody が workerd でクラッシュするため）
     const j = await $fetch<{ ok?: boolean; deletedRow?: number }>('/api/catalog', {
       method: 'DELETE',
-      body: { eventCode: e.eventCode },
+      query: { eventCode: e.eventCode },
     })
     saveOk.value = true
     saveMsg.value = `削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）→ 一覧を再読込します`

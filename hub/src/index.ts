@@ -258,13 +258,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return Response.json({ entries: [], note: "CATALOG_SPREADSHEET_ID 未設定（SPREADSHEET_ID 直指定モード）" });
       }
       if (request.method === "DELETE") {
-        let body: { eventCode?: string };
-        try {
-          body = (await request.json()) as typeof body;
-        } catch {
-          return Response.json({ error: "invalid JSON body" }, { status: 400 });
+        // eventCode はクエリ優先（DELETE body は VMS 側の Nitro readBody が workerd で
+        // クラッシュするため経由しない。2026-12-25 に実測・error 1101）。body は後方互換用。
+        let eventCode = (url.searchParams.get("eventCode") ?? "").trim();
+        if (!eventCode) {
+          try {
+            const body = (await request.json()) as { eventCode?: string };
+            eventCode = (body.eventCode ?? "").trim();
+          } catch {
+            eventCode = "";
+          }
         }
-        const eventCode = (body.eventCode ?? "").trim();
         if (!eventCode) {
           return Response.json({ error: "eventCode は必須です" }, { status: 400 });
         }
