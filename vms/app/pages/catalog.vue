@@ -32,6 +32,13 @@ function errMsg(e: unknown): string {
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
 }
 
+// spreadsheet_id は「ID 直打ち」も「シート URL 貼り付け」も受ける。
+// URL なら /d/<ID> 部分から ID を抽出する（gid 等のクエリ・フラグメントは無視）。
+function extractSheetId(input: string): string {
+  const m = input.trim().match(/\/spreadsheets\/d\/([A-Za-z0-9_-]+)/)
+  return m ? m[1]! : input.trim()
+}
+
 async function loadCatalog() {
   if (loading.value) return
   loading.value = true
@@ -54,6 +61,9 @@ async function save() {
   saveMsg.value = ''
   saveOk.value = false
   saving.value = true
+  // URL を貼った場合は ID に正規化して表示欄にも反映（抽出結果を見せながら保存）
+  const sheetId = extractSheetId(fSheet.value)
+  fSheet.value = sheetId
   try {
     const j = await $fetch<{ result?: string; entry?: { eventCode: string } }>(
       '/api/catalog',
@@ -61,7 +71,7 @@ async function save() {
         method: 'POST',
         body: {
           eventCode: fCode.value.trim(),
-          spreadsheetId: fSheet.value.trim(),
+          spreadsheetId: sheetId,
           title: fTitle.value.trim(),
           status: fStatus.value,
         },
@@ -133,8 +143,8 @@ onMounted(loadCatalog)
       <h2 class="mb-2 text-sm font-semibold">行を追加 / 更新（event_code 既存なら更新・無ければ追加）</h2>
       <label class="field-label">event_code（英数・ハイフン・アンダースコア）</label>
       <input v-model="fCode" class="field-input" placeholder="例: tfd2026" />
-      <label class="field-label">spreadsheet_id（名簿フラットシートの ID）</label>
-      <input v-model="fSheet" class="field-input" placeholder="例: 1lqb65Z5iEJEGEwUN9c0yANXvKEIvTg33qOgg4dBC-UU" />
+      <label class="field-label">spreadsheet_id（名簿フラットシート。ID・シートURLどちらでもOK — URLは自動でIDを抽出）</label>
+      <input v-model="fSheet" class="field-input" placeholder="例: 1lqb65Z5iEJEGEwUN9c0yANXvKEIvTg33qOgg4dBC-UU（または https://docs.google.com/spreadsheets/d/… のURL）" />
       <label class="field-label">title</label>
       <input v-model="fTitle" class="field-input" placeholder="例: トークフォークダンス 受付管理簿" />
       <label class="field-label">status</label>
