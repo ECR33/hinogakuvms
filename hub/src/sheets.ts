@@ -233,7 +233,8 @@ export async function deleteCatalogRow(
       method: "POST",
       body: {
         requests: [
-          { deleteDimension: { sheetId: meta.sheetId, dimension: "ROWS", startIndex: idx, endIndex: idx + 1 } },
+          // DeleteDimensionRequest はフィールドを range（DimensionRange）にネストする必要がある
+          { deleteDimension: { range: { sheetId: meta.sheetId, dimension: "ROWS", startIndex: idx, endIndex: idx + 1 } } },
         ],
       },
     },
