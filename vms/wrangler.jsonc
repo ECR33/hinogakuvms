@@ -1,0 +1,17 @@
+{
+  // Cloudflare Workers のデプロイ設定（hinogakuforms と同じ構成）。
+  // シークレット（HUB_TOKEN 等）は wrangler secret で登録する。
+  "name": "hinogaku-vms-web",
+  "main": ".output/server/index.mjs",
+  "assets": { "binding": "ASSETS", "directory": ".output/public" },
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // 本番ドメインは wrangler deploy --domains で付与（DNS/TLS 自動）。
+  // 現状は workers.dev で検証し、安定後に vms.hinogakuenpta.org へ移す予定。
+  "vars": {
+    // 心臓部 Worker（hub/）の URL。このアプリの server ルートがここへプロキシする。
+    "VMS_HUB_URL": "https://hinogaku-hub.hinogakupta.workers.dev",
+    "NUXT_PUBLIC_SUPABASE_URL": "https://ekthiamerkjgnqxdzlih.supabase.co",
+    "NUXT_PUBLIC_SUPABASE_KEY": "sb_publishable_ygAHS-nun5vo3AuQQEXMrA_QT86f0jK"
+  }
+}

@@ -1,0 +1,41 @@
+<script setup lang="ts">
+// ランディング（公開）。ログイン済みなら操作へのリンク、未ログインならログインボタンを出す。
+// 会員判定（hinogaku tenant）は middleware が各操作ページで担保する（ここではない）。
+const user = useSupabaseUser()
+const { busy, login } = useGoogleLogin()
+
+const email = computed(() => user.value?.email ?? '')
+const loggedIn = computed(() => !!user.value)
+
+const operations = [
+  { to: '/catalog', label: 'catalog メンテ（イベント追加・クローズ）' },
+  { to: '/mapper', label: 'MAPPER（列割当）' },
+  { to: '/enroll', label: 'ENROLL（当日登録）' },
+]
+</script>
+
+<template>
+  <div class="mx-auto max-w-2xl pt-10">
+    <h1 class="mb-1 text-xl font-semibold">Hinogaku VMS — 受付管理（役員）</h1>
+    <p class="mb-6 text-sm text-gray-600">
+      slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
+    </p>
+
+    <div v-if="!loggedIn" class="card">
+      <p class="mb-3 text-sm text-gray-700">役員としてログインしてください</p>
+      <button class="btn-primary" :disabled="busy" @click="login">Google でログイン</button>
+    </div>
+
+    <div v-else class="card">
+      <p class="mb-4 text-sm text-gray-700">
+        ログイン中: <span class="font-semibold">{{ email }}</span>
+        <NuxtLink to="/login" class="ml-2 text-xs text-gray-500 underline">（再ログイン）</NuxtLink>
+      </p>
+      <div class="flex flex-col gap-2">
+        <NuxtLink v-for="op in operations" :key="op.to" :to="op.to" class="btn text-left">
+          {{ op.label }}
+        </NuxtLink>
+      </div>
+    </div>
+  </div>
+</template>

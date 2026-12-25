@@ -1,0 +1,9 @@
+node_modules/
+.nuxt/
+.output/
+.wrangler/
+.wranglerstate/
+.dev.vars
+.env.development
+.env.local
+dist/
