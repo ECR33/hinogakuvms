@@ -10,6 +10,8 @@ interface CatalogEntry {
 }
 
 const entries = ref<CatalogEntry[]>([])
+// catalog 帳簿自身の spreadsheet_id（hub が返す catalogSpreadsheetId）
+const catalogSheetId = ref('')
 const listMsg = ref('')
 const listOk = ref(false)
 const saveMsg = ref('')
@@ -35,8 +37,9 @@ async function loadCatalog() {
   loading.value = true
   listMsg.value = ''
   try {
-    const j = await $fetch<{ entries?: CatalogEntry[]; note?: string }>('/api/catalog')
+    const j = await $fetch<{ entries?: CatalogEntry[]; note?: string; catalogSpreadsheetId?: string }>('/api/catalog')
     entries.value = j.entries ?? []
+    catalogSheetId.value = (j.catalogSpreadsheetId ?? '').trim()
     listOk.value = true
     listMsg.value = entries.value.length ? `${entries.value.length} 件のイベント` : (j.note ?? 'catalog に行がありません')
   } catch (e) {
@@ -121,6 +124,9 @@ onMounted(loadCatalog)
       <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
         <span v-if="loading" class="spinner mr-1" aria-hidden="true" />{{ loading ? '読み込み中…' : '再読込' }}
       </button>
+      <a v-if="catalogSheetId" :href="sheetUrl(catalogSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
+        catalog シートを開く ↗
+      </a>
     </div>
 
     <div class="card">

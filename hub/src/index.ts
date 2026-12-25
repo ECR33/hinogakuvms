@@ -288,7 +288,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       try {
         const entries = await readCatalog(sa, env.CATALOG_SPREADSHEET_ID);
-        return Response.json({ entries });
+        // catalog 帳簿自身の spreadsheet_id も返す（VMS /catalog の「開く」ボタン用）
+        return Response.json({ entries, catalogSpreadsheetId: env.CATALOG_SPREADSHEET_ID });
       } catch (err) {
         const e = err as LedgerError;
         return Response.json({ error: e.message, status: e.status ?? 500 }, { status: 500 });
