@@ -6,8 +6,11 @@
   "assets": { "binding": "ASSETS", "directory": ".output/public" },
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  // 本番ドメインは wrangler deploy --domains で付与（DNS/TLS 自動）。
-  // 現状は workers.dev で検証し、安定後に vms.hinogakuenpta.org へ移す予定。
+  // 2026-12-25: vms.hinogakuenpta.org をこのアプリ（役員向け UI）が所有（hub から移行）。
+  // DNS/TLS は Cloudflare が自動作成。workers.dev URL も併存する。
+  "routes": [
+    { "pattern": "vms.hinogakuenpta.org", "custom_domain": true }
+  ],
   "vars": {
     // 心臓部 Worker（hub/）の URL。このアプリの server ルートがここへプロキシする。
     "VMS_HUB_URL": "https://hinogaku-hub.hinogakupta.workers.dev",
