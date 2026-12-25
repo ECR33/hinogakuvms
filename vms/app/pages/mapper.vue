@@ -1,0 +1,187 @@
+<script setup lang="ts">
+// MAPPER: catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てる。
+// 保存先は各名簿の「設定」タブ（/api/mapping → hub /api/mapping へプロキシ）。
+// 認証（役員）と membership は middleware が担保。
+interface CatalogEntry { eventCode: string }
+interface SheetHeaders { sheet: string; headers: string[] }
+interface Mapping {
+  sheetName: string
+  numberColumn: string
+  keyColumn: string
+  displayColumns: string[]
+  printColumns: string[]
+}
+
+const catalogEntries = ref<CatalogEntry[]>([])
+const catalogMsg = ref('')
+const catalogOk = ref(false)
+
+const selectedEvent = ref('')
+const headersBySheet = ref<Record<string, string[]>>({})
+const sheets = computed(() => Object.keys(headersBySheet.value))
+const colsOf = (sheet: string) => headersBySheet.value[sheet] ?? []
+const eventMsg = ref('')
+const eventOk = ref(false)
+
+// マッピングフォーム
+const sheetName = ref('')
+const numberColumn = ref('')
+const keyColumn = ref('')
+const displayColumns = ref<string[]>([])
+const printColumns = ref<string[]>([])
+const saveMsg = ref('')
+const saveOk = ref(false)
+const saving = ref(false)
+
+function errMsg(e: unknown): string {
+  const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
+  return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
+}
+
+async function loadCatalog() {
+  catalogMsg.value = ''
+  try {
+    const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
+    catalogEntries.value = j.entries ?? []
+    catalogOk.value = true
+    catalogMsg.value = catalogEntries.value.length ? `catalog: ${catalogEntries.value.length} 件のイベント` : 'catalog にイベント行がありません'
+  } catch (e) {
+    catalogOk.value = false
+    catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
+  }
+}
+
+async function loadEvent() {
+  if (!selectedEvent.value) return
+  eventMsg.value = ''
+  // ヘッダー（シート別）
+  try {
+    const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
+    headersBySheet.value = {}
+    for (const h of j.headers ?? []) headersBySheet.value[h.sheet] = h.headers ?? []
+  } catch (e) {
+    eventOk.value = false
+    eventMsg.value = `ヘッダー取得失敗: ${errMsg(e)}`
+    return
+  }
+  // 既存マッピング（あれば読み込み・無ければ新規割当）
+  let note = ''
+  try {
+    const m = await $fetch<{ mapping?: Mapping }>('/api/mapping', { query: { event: selectedEvent.value } })
+    const mp = m.mapping
+    if (mp) {
+      if (sheets.value.includes(mp.sheetName)) sheetName.value = mp.sheetName
+      const cols = colsOf(sheetName.value)
+      if (cols.includes(mp.numberColumn)) numberColumn.value = mp.numberColumn
+      if (cols.includes(mp.keyColumn)) keyColumn.value = mp.keyColumn
+      displayColumns.value = (mp.displayColumns ?? []).filter((c) => cols.includes(c))
+      printColumns.value = (mp.printColumns ?? []).filter((c) => cols.includes(c))
+      note = '（既存設定を読み込みました）'
+    }
+  } catch {
+    /* 既存設定なし＝新規割当 */
+  }
+  if (!sheetName.value && sheets.value.length) sheetName.value = sheets.value[0]
+  const cols = colsOf(sheetName.value)
+  if (!cols.includes(numberColumn.value)) numberColumn.value = ''
+  if (!cols.includes(keyColumn.value)) keyColumn.value = ''
+  eventOk.value = true
+  eventMsg.value = `シート ${sheets.value.length} 件・列読込済${note}`
+}
+
+function onSheetChange() {
+  const cols = colsOf(sheetName.value)
+  displayColumns.value = displayColumns.value.filter((c) => cols.includes(c))
+  printColumns.value = printColumns.value.filter((c) => cols.includes(c))
+  if (!cols.includes(numberColumn.value)) numberColumn.value = ''
+  if (!cols.includes(keyColumn.value)) keyColumn.value = ''
+}
+
+async function save() {
+  saveMsg.value = ''
+  saveOk.value = false
+  saving.value = true
+  try {
+    await $fetch<{ ok?: boolean }>('/api/mapping', {
+      method: 'POST',
+      query: { event: selectedEvent.value },
+      body: {
+        mapping: {
+          sheetName: sheetName.value,
+          numberColumn: numberColumn.value,
+          keyColumn: keyColumn.value || numberColumn.value,
+          displayColumns: displayColumns.value,
+          printColumns: printColumns.value,
+        },
+      },
+    })
+    saveOk.value = true
+    saveMsg.value = '保存しました（名簿の「設定」タブ）'
+  } catch (e) {
+    saveOk.value = false
+    saveMsg.value = `保存失敗: ${errMsg(e)}`
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(loadCatalog)
+</script>
+
+<template>
+  <div class="mx-auto max-w-2xl">
+    <h1 class="mb-1 text-xl font-semibold">MAPPER — 列割当</h1>
+    <p class="mb-4 text-xs text-gray-600">
+      catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
+    </p>
+
+    <div class="card mb-4">
+      <label class="field-label">イベント（catalog）</label>
+      <select v-model="selectedEvent" class="field-input">
+        <option value="" disabled>選択してください</option>
+        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
+      </select>
+      <button class="btn mt-2" @click="loadEvent">ヘッダー・既存設定を読み込む</button>
+      <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
+      <p v-if="eventMsg" class="mt-1 text-xs" :class="eventOk ? 'text-green-700' : 'text-red-700'">{{ eventMsg }}</p>
+    </div>
+
+    <div v-if="selectedEvent && Object.keys(headersBySheet).length" class="card">
+      <label class="field-label">データシート（参加者名簿のどのタブか）</label>
+      <select v-model="sheetName" class="field-input" @change="onSheetChange">
+        <option v-for="s in sheets" :key="s" :value="s">{{ s }}</option>
+      </select>
+
+      <label class="field-label">番号列（QR/受付番号と照合）</label>
+      <select v-model="numberColumn" class="field-input">
+        <option value="">（未選択）</option>
+        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
+      </select>
+
+      <label class="field-label">キー列（一意キー・空白なら番号列）</label>
+      <select v-model="keyColumn" class="field-input">
+        <option value="">（番号列を使用）</option>
+        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
+      </select>
+
+      <label class="field-label">表示列（SCAN の画面に出す列）</label>
+      <div class="flex flex-wrap gap-2">
+        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
+          <input type="checkbox" :value="c" v-model="displayColumns" />
+          <span>{{ c }}</span>
+        </label>
+      </div>
+
+      <label class="field-label mt-3">印刷列（券面に印刷する列）</label>
+      <div class="flex flex-wrap gap-2">
+        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
+          <input type="checkbox" :value="c" v-model="printColumns" />
+          <span>{{ c }}</span>
+        </label>
+      </div>
+
+      <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">設定タブへ保存</button>
+      <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
+    </div>
+  </div>
+</template>

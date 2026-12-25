@@ -1,0 +1,137 @@
+<script setup lang="ts">
+// ENROLL（当日登録）: catalog のイベントを選び、名簿ヘッダーから動的フォームを生成。
+// 窓口を入力して登録 → hub が受付番号自動採番・名簿行追加・印刷キュー投入・受付ログ追記。
+// 番号列は自動採番（入力無効）。認証（役員）と membership は middleware が担保。
+interface CatalogEntry { eventCode: string }
+interface SheetHeaders { sheet: string; headers: string[] }
+interface Mapping { numberColumn?: string }
+
+const catalogEntries = ref<CatalogEntry[]>([])
+const catalogMsg = ref('')
+const catalogOk = ref(false)
+
+const selectedEvent = ref('')
+const currentHeaders = ref<string[]>([])
+const numberColumn = ref('')
+const formValues = ref<Record<string, string>>({})
+const windowNo = ref('')
+const formMsg = ref('')
+const formOk = ref(false)
+const resultMsg = ref('')
+const resultOk = ref(false)
+const submitting = ref(false)
+
+function errMsg(e: unknown): string {
+  const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
+  return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
+}
+
+async function loadCatalog() {
+  catalogMsg.value = ''
+  try {
+    const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
+    catalogEntries.value = j.entries ?? []
+    catalogOk.value = true
+    catalogMsg.value = catalogEntries.value.length ? `catalog: ${catalogEntries.value.length} 件` : 'catalog にイベント行がありません'
+  } catch (e) {
+    catalogOk.value = false
+    catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
+  }
+}
+
+async function loadEvent() {
+  if (!selectedEvent.value) return
+  formMsg.value = ''
+  // マッピング（番号列の特定）
+  try {
+    const m = await $fetch<{ mapping?: Mapping }>('/api/mapping', { query: { event: selectedEvent.value } })
+    numberColumn.value = m.mapping?.numberColumn ?? ''
+  } catch {
+    /* マッピング未設定でもヘッダーは読む（番号列不明なら hub がエラーを返す） */
+  }
+  // ヘッダー（最初のシート）から動的フォーム生成
+  try {
+    const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
+    const first = (j.headers ?? [])[0]
+    if (!first) {
+      formOk.value = false
+      formMsg.value = 'シートがありません'
+      return
+    }
+    currentHeaders.value = first.headers ?? []
+    formValues.value = {}
+    for (const h of currentHeaders.value) {
+      if (h !== numberColumn.value) formValues.value[h] = ''
+    }
+    formOk.value = true
+    formMsg.value = `フォーム準備完了（${currentHeaders.value.length} 列）`
+  } catch (e) {
+    formOk.value = false
+    formMsg.value = `ヘッダー取得失敗: ${errMsg(e)}`
+  }
+}
+
+async function submit() {
+  resultMsg.value = ''
+  resultOk.value = false
+  submitting.value = true
+  try {
+    const j = await $fetch<{ number?: string; fields?: Record<string, string>; job?: { id?: string } }>(
+      '/api/enroll',
+      {
+        method: 'POST',
+        body: { eventId: selectedEvent.value, values: formValues.value, window: windowNo.value.trim() },
+      },
+    )
+    const label = j.fields?.['よみがな'] || j.fields?.['参加者名'] || ''
+    resultOk.value = true
+    resultMsg.value = `登録完了: 受付番号 ${j.number ?? ''}${label ? `（${label}）` : ''} → 印刷キュー投入${j.job?.id ? ` [job ${j.job.id.slice(0, 8)}]` : ''}`
+    // フォームをクリア（番号列以外・窓口）
+    for (const h of currentHeaders.value) {
+      if (h !== numberColumn.value) formValues.value[h] = ''
+    }
+    windowNo.value = ''
+  } catch (e) {
+    resultOk.value = false
+    resultMsg.value = `登録失敗: ${errMsg(e)}`
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(loadCatalog)
+</script>
+
+<template>
+  <div class="mx-auto max-w-2xl">
+    <h1 class="mb-1 text-xl font-semibold">ENROLL — 当日登録</h1>
+    <p class="mb-4 text-xs text-gray-600">
+      事前申込がない参加者をその場で登録します。受付番号は自動採番され、名簿に行を追加して券面を印刷キューに入れます。
+    </p>
+
+    <div class="card mb-4">
+      <label class="field-label">イベント（catalog）</label>
+      <select v-model="selectedEvent" class="field-input">
+        <option value="" disabled>選択してください</option>
+        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
+      </select>
+      <button class="btn mt-2" @click="loadEvent">フォームを読み込む</button>
+      <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
+      <p v-if="formMsg" class="mt-1 text-xs" :class="formOk ? 'text-green-700' : 'text-red-700'">{{ formMsg }}</p>
+    </div>
+
+    <div v-if="currentHeaders.length" class="card">
+      <div v-for="h in currentHeaders" :key="h" class="mb-3">
+        <label class="field-label">{{ h }}<span v-if="h === numberColumn">（自動採番）</span></label>
+        <input v-if="h === numberColumn" class="field-input bg-blue-50 text-gray-500" value="（自動採番）" disabled />
+        <input v-else v-model="formValues[h]" class="field-input" />
+      </div>
+
+      <label class="field-label">窓口</label>
+      <input v-model="windowNo" class="field-input" placeholder="例: 1" />
+
+      <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">登録して印刷へ</button>
+      <p v-if="resultMsg" class="mt-2 text-xs" :class="resultOk ? 'text-green-700' : 'text-red-700'">{{ resultMsg }}</p>
+    </div>
+  </div>
+</template>

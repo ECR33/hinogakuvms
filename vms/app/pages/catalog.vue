@@ -1,0 +1,126 @@
+<script setup lang="ts">
+// catalog メンテ: 一覧＋行の追加/更新（event_code の upsert）。
+// 認証（役員）と membership は middleware が担保（このページに到達＝hinogaku 会員）。
+// データは /api/catalog（hub /api/ledger/catalog へプロキシ）経由。
+interface CatalogEntry {
+  eventCode: string
+  spreadsheetId: string
+  title: string
+  status: string
+}
+
+const entries = ref<CatalogEntry[]>([])
+const listMsg = ref('')
+const listOk = ref(false)
+const saveMsg = ref('')
+const saveOk = ref(false)
+const saving = ref(false)
+
+const fCode = ref('')
+const fSheet = ref('')
+const fTitle = ref('')
+const fStatus = ref('open')
+
+function errMsg(e: unknown): string {
+  const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
+  return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
+}
+
+async function loadCatalog() {
+  listMsg.value = ''
+  try {
+    const j = await $fetch<{ entries?: CatalogEntry[]; note?: string }>('/api/catalog')
+    entries.value = j.entries ?? []
+    listOk.value = true
+    listMsg.value = entries.value.length ? `${entries.value.length} 件のイベント` : (j.note ?? 'catalog に行がありません')
+  } catch (e) {
+    listOk.value = false
+    listMsg.value = `一覧取得失敗: ${errMsg(e)}`
+  }
+}
+
+async function save() {
+  saveMsg.value = ''
+  saveOk.value = false
+  saving.value = true
+  try {
+    const j = await $fetch<{ result?: string; entry?: { eventCode: string } }>(
+      '/api/catalog',
+      {
+        method: 'POST',
+        body: {
+          eventCode: fCode.value.trim(),
+          spreadsheetId: fSheet.value.trim(),
+          title: fTitle.value.trim(),
+          status: fStatus.value,
+        },
+      },
+    )
+    saveOk.value = true
+    saveMsg.value = `保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''} → 一覧を再読込します`
+    await loadCatalog()
+    fCode.value = ''
+    fSheet.value = ''
+    fTitle.value = ''
+  } catch (e) {
+    saveOk.value = false
+    saveMsg.value = `保存失敗: ${errMsg(e)}`
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(loadCatalog)
+</script>
+
+<template>
+  <div class="mx-auto max-w-3xl">
+    <h1 class="mb-1 text-xl font-semibold">catalog メンテ</h1>
+    <p class="mb-4 text-xs text-gray-600">
+      イベント（catalog 行）の追加・更新。spreadsheet_id は
+      <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
+      （Sheets API では新規 Spreadsheet を自動作成できません）。
+    </p>
+
+    <div class="card mb-4">
+      <h2 class="mb-2 text-sm font-semibold">現在の catalog</h2>
+      <table v-if="entries.length" class="w-full text-xs">
+        <thead>
+          <tr class="bg-gray-100">
+            <th class="border p-1 text-left">event_code</th>
+            <th class="border p-1 text-left">spreadsheet_id</th>
+            <th class="border p-1 text-left">title</th>
+            <th class="border p-1 text-left">status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="e in entries" :key="e.eventCode">
+            <td class="border p-1">{{ e.eventCode }}</td>
+            <td class="border p-1 font-mono">{{ e.spreadsheetId }}</td>
+            <td class="border p-1">{{ e.title }}</td>
+            <td class="border p-1">{{ e.status }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="listMsg" class="mt-2 text-xs" :class="listOk ? 'text-green-700' : 'text-red-700'">{{ listMsg }}</p>
+      <button class="btn mt-2" @click="loadCatalog">再読込</button>
+    </div>
+
+    <div class="card">
+      <h2 class="mb-2 text-sm font-semibold">行を追加 / 更新（event_code 既存なら更新・無ければ追加）</h2>
+      <label class="field-label">event_code（英数・ハイフン・アンダースコア）</label>
+      <input v-model="fCode" class="field-input" placeholder="例: tfd2026" />
+      <label class="field-label">spreadsheet_id（名簿フラットシートの ID）</label>
+      <input v-model="fSheet" class="field-input" placeholder="例: 1lqb65Z5iEJEGEwUN9c0yANXvKEIvTg33qOgg4dBC-UU" />
+      <label class="field-label">title</label>
+      <input v-model="fTitle" class="field-input" placeholder="例: トークフォークダンス 受付管理簿" />
+      <label class="field-label">status</label>
+      <select v-model="fStatus" class="field-input">
+        <option value="open">open（受付中）</option>
+        <option value="closed">closed（終了）</option>
+      </select>
+      <button class="btn-primary mt-2" :disabled="saving" @click="save">保存</button>
+      <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
+    </div>
+  </div>
+</template>
