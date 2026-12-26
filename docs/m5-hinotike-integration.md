@@ -1,6 +1,7 @@
 # M5 — hinotike（SCAN 側）HUB 統合計画
 
-作成: 2026-12-24 / 状態: **調査完了・実装は保留**（hinotike コアの設計判断が必要なため、ユーザー確認待ち）
+作成: 2026-12-24 / 状態: **仕様決定済み・実装完了（2026-12-26・デプロイ待ち）**
+（決定と実装の内容は §7。論点は §5-Q1〜Q4 すべて解消済み）
 
 ## 1. 調査結果（hinotike の現状）
 
@@ -61,23 +62,78 @@ export async function hubCheckin(number: string, window: string): Promise<HubChe
 
 QR からは `number` を取り出す必要がある（次の項の仕様決定）。
 
-## 5. ユーザー判断待ちの論点
+## 5. 論点 → **2026-12-26 にすべて決定**（詳細は §7）
 
-1. **QR の中身（最重要）**: 受付券 QR に何を入れるか。候補:
-   - a) 受付番号のみ（`001`）— 単純だが他 QR と衝突し得る
-   - b) 名前空間付き（`hinogaku-checkin:tfd2026:001`）— イベント識別子も運べる。**推奨**
-   - c) 既存アイテムコードのまま（シート由来の列値が受付番号と一致していれば変更不要）
-2. **窓口（window）の決め方**: 受付端末ごとに固定（例: 端末A=窓口1）/ 画面で選択 / QR に埋め込み。
-3. **ミラー取り込みとの関係**: HUB 照合に一本化するなら hinotike 側の「データの取り込み」は不要になる（または併用）。どちらの運用にするか。
-4. **オフライン時の PRINT 遅延**: 通信断中は印刷も遅れる（キュー復帰後に印刷）。許容いか。
+1. **QR の中身（最重要）**: 受付券 QR に何を入れるか → **決定: `テナント|イベントコード|申込番号`**
+   （hinogakuforms の既存 qr_payload 形式を踏襲。§7-D1）
+2. **窓口（window）の決め方**: 受付端末ごとに固定 / 画面で選択 / QR に埋め込み →
+   **決定: 端末ごとに固定（VMS 受付画面で設定・localStorage 保存。QR には載せない）**（§7-D2）
+3. **ミラー取り込みとの関係**: HUB 照合に一本化 or hinotike 側の取り込みを残す →
+   **決定: VMS 受付は HUB 照合に一本化。hinotike のミラー運用（照会・記録モード）は既存のまま温存**（§7-D3）
+4. **オフライン時の PRINT 遅延**: 通信断中は印刷も遅れる →
+   **決定: オンライン前提で構築（地下のオフライン運用は今回あきらめる。Wi-Fi ルータでローカル网络は張るが印刷は HUB 経由）**（§7-D4）
 5. **HUB_TOKEN の端末配置**: ~~受付端末にトークンを置く方法~~ **2026-12-25 に方針確定**:
    スキャン担当は **hinotike の認証認可（Supabase + Google OAuth・役員とは別 membership）** を使う。
    したがってトークン配置ではなく、**hinotike のセッション JWT を HUB が検証**する方向
-   （auth-login-design.md 参照）。HUB 側は checkin エンドポイントに JWT 検証経路の追加が必要（未実装）。
+   （auth-login-design.md 参照）。HUB 側は checkin エンドポイントに JWT 検証経路の追加が必要（**2026-12-26 実装済み・§7**）。
    漏洩時の影响は「本人の権限範囲の受付記録」に限定され、共有トークン方式より安全。
 
-## 6. 未実施の理由
+## 6. （旧）未実施の理由 → 解消
 
 scan.vue はユーザーの動作中アプリのコア（モード・ミラー・オフライン・確認カードが絡む）であり、
-上記の仕様决定（特に QR 形式と窓口の決め方）が固まるbefore に手を入れると手戻り・破損リスクが高い。
-HUB 側API（checkin/search/enroll）は完成・実測済みなので、仕様决定後にはHinotike 側は小変更で接続できる。
+仕様決定前に手を入れると手戻り・破損リスクが高かった → **仕様決定済み（§5）・別ページ実装で影響ゼロ（§7）**。
+
+## 7. 2026-12-26 の決定と実装
+
+### 決定（ユーザー確認）
+
+- **D1 QR 形式**: `テナント|イベントコード|申込番号`（例: `hinogaku|tfd2026|12`）。
+  **hinogakuforms の qr_payload と同一形式**（`server/utils/submitRun.ts` の `${tenant}|${code}|${no}`）。
+  slack2mail のメール添付 QR も同じ形式の列値になるよう運用する（slack2mail 本体の改修は不要:
+  `((( QR:列名 )))` で列値がそのまま QR になるため、名簿に形式列を式で持たせる）。
+  窓口・氏名・チェックデジットは QR に載せない（照合は HUB が名簿で行い、unknown は誘導文言を返す）。
+- **D2 窓口**: QR に埋め込まず **受付端末ごとに固定**。VMS 受付画面で設定し localStorage に保存（再訪後も維持）。
+- **D3 ミラーとの関係**: VMS 受付は **HUB 照合に一本化**（ミラー取込みなし）。hinotike 既存の
+  照会・記録モード（ミラー運用）は**そのまま温存**（「今までできたことはそのままできる」方針）。
+- **D4 オンライン前提**: 地下のオフライン印刷は今回あきらめる。现场に Wi-Fi ルータをbring込み、
+  印刷は HUB 上（インターネット接続あり）を前提とする。ネットワーク一瞬の断は
+  hinotike 側の 1 回再試行で吸収（HUB checkin は冪等なので再送安全）。
+
+### 実装（2026-12-26・このリポジトリ + hinotike リポジトリ）
+
+**HUB（hinogakuvms/hub）**:
+- `src/auth.ts`: `checkScanner()` を追加。hinotike Supabase プロジェクト
+  （`HINOTIKE_SUPABASE_URL`・vars）の JWKS で署名検証 + **`is_registered_user()` RPC を本人トークン+RLS で呼ぶ**
+  （hinotike 側の requireRegisteredUser と同じ认可。revoke も即反映）。JWKS cache はプロジェクト単位に一般化。
+- `src/index.ts`: `/api/event/*/checkin|search` のゲートで **HUB_TOKEN + スキャン JWT の両立**を受理
+  （RUNNER はトークンのまま・DO 中継 route＝印刷キュー等にはスキャン JWT を通さない）。
+  **CORS**: 許可 Origin（`SCAN_CORS_ORIGINS`・既定 hinotike 本番ホスト）に preflight と応答ヘッダーを付与。
+  受付ログにスキャン JWT 経由のときだけ **操作者 email を5列目**（`LOG_HEADER` 拡張）。
+- `wrangler.toml`: vars 3 つ追加（公開鍵のみ・secret ではない）。型チェック済み・
+  wrangler dev で preflight/401/トークン経路/DO route 遮断を確認済み。**デプロイは未実行**。
+
+**hinotike（別リポジトリ）**:
+- `shared/utils/hub.ts`（新設）: QR payload パーサ（`parseCheckinPayload`・受付QR以外の形式は拒む）
+  + `hubCheckin`/`hubSearch` クライアント（1回再試行・friendly エラー変換）。単体テスト 5 件追加。
+- `app/pages/hub-scan.vue`（新設・**VMS 受付モード**）: QrScanner（連続）→ 解析 → HUB POST →
+  結果カード（recorded=券面フィールド表示 / done=「印刷済み」と案内 / unknown=ヒアリング誘導）+
+  セッションサマリ + 番号検索（QR が読めないとき）+ 窓口設定。**既存ページへの影響ゼロ**。
+  入口: BottomNav「管理」dropdown の「VMS受付」と /scan 管理欄のリンク。
+- `app/components/BottomNav.vue`: 管理 dropdown に「VMS受付」追加。`app/pages/scan.vue`: 管理欄に導線リンク追加。
+- `nuxt.config.ts`: `runtimeConfig.public.hubUrl`（dev で wrangler dev を指すとき用上書き。既定は本番 URL）。
+- 認証: hinotike のセッション（Supabase cookie）の access_token をそのまま Bearer で使用。
+  **HUB_TOKEN の配布はスキャン担当には不要**。vue-tsc 型チェック・vitest 257 件・本番ビルド 모두通過。
+
+### 運用フロー（確定）
+
+1. hinogakuforms 経路: 完了画面/確認メールの QR（`tenant|code|no`）がそのまま受付券になる
+2. slack2mail 経路: 名簿（フラットシート）に `tenant|code|no` 形式の式列を置き、メール本文の
+   `((( QR:列名 )))` マーカーで添付（hinogakuforms 未登録の人にも同様に届く）
+3. 受付端末: hinotike でログイン → 「VMS受付」を開く → 窓口番号を指定（端末固定）→ QR を連続スキャン
+4. HUB が照合・冪等判定 → 受付ログ（操作者 email 付き）→ 印刷キュー → RUNNER が PAX 印刷
+
+### 残作业
+
+- **デプロイ**: hub（`npm run deploy`）と hinotike（`npm run deploy:cf`）は未実行
+- **実機確認**: 受付端末での実 QR スキャン→印刷 end-to-end（M7 リハーサルに合流させるとよい）
+- slack2mail 側の名簿への形式列追加（式列）は Google 側作業

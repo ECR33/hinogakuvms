@@ -18,9 +18,12 @@
  * 認証（2026-12-25 刷新・docs/auth-login-design.md 準拠）:
  *   - 管理系 API・ページ: HUB_TOKEN（移行期間 fallback・マシン用）または
  *     役員 JWT（slack2mail Supabase・hinogaku tenant membership・src/auth.ts）。
- *   - イベント系 API（/api/event/*）: 当面 HUB_TOKEN のまま（RUNNER 用・
- *     hinotike スキャン担当 JWT は M5 で追加）。
+ *   - イベント系 API（/api/event/*）: HUB_TOKEN（RUNNER・マシン用）に加え、
+ *     **checkin/search は hinotike スキャン担当 JWT も受理**（M5・2026-12-26 実装:
+ *     hinotike Supabase プロジェクトの JWKS 検証 + is_registered_user() RPC・src/auth.ts）。
+ *     印刷キュー等の DO 中継 route はトークンのまま（券面データ＝氏名を含むため）。
  *     例外的に **enroll は役員操作 → 役員 JWT も受理**（2026-12-25）。
+ *     hinotike（ブラウザ）からの直結のため /api/event/* は CORS 対応（SCAN_CORS_ORIGINS）。
  */
 
 import {
@@ -42,7 +45,7 @@ import {
   type ServiceAccount,
   type LedgerMapping,
 } from "./sheets";
-import { checkOfficer, VMS_TENANT_SLUG } from "./auth";
+import { checkOfficer, checkScanner, VMS_TENANT_SLUG } from "./auth";
 import { MAPPER_HTML } from "./mapper-ui";
 import { ENROLL_HTML } from "./enroll-ui";
 import { LANDING_HTML } from "./landing-ui";
@@ -60,6 +63,11 @@ interface Env {
   /** slack2mail と同一の Supabase プロジェクト（役員認証・公開鍵のみ・secret ではない） */
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
+  /** hinotike の Supabase プロジェクト（M5 スキャン担当 JWT の検証用・公開鍵のみ） */
+  HINOTIKE_SUPABASE_URL?: string;
+  HINOTIKE_SUPABASE_PUBLISHABLE_KEY?: string;
+  /** hinotike 発行 JWT を受理するスキャン API の CORS 許可 Origin（カンマ区切り） */
+  SCAN_CORS_ORIGINS?: string;
 }
 
 /** カタログ解決の缓存（isolate メモリ・5分 TTL） */
@@ -67,12 +75,6 @@ let catalogCache: { entries: { eventCode: string; spreadsheetId: string; title: 
 
 function unauthorized(): Response {
   return Response.json({ error: "unauthorized" }, { status: 401 });
-}
-
-function checkAuth(request: Request, env: Env): boolean {
-  if (!env.HUB_TOKEN) return false;
-  const auth = request.headers.get("Authorization") ?? "";
-  return auth === `Bearer ${env.HUB_TOKEN}`;
 }
 
 /** 認証通過者の情報（役員 JWT なら email・トークンなら via のみ） */
@@ -101,6 +103,67 @@ async function requireAuth(request: Request, env: Env): Promise<AuthWho | Respon
         detail: chk.detail,
       },
       { status: chk.reason === "not-member" ? 403 : 401 },
+    );
+  }
+  return unauthorized();
+}
+
+/**
+ * スキャン系 API（checkin/search）の CORS（M5・2026-12-26）。
+ * hinotike（ブラウザ）から直接叩くため preflight と応答ヘッダーが必要。
+ * 許可 Origin は SCAN_CORS_ORIGINS（カンマ区切り・未設定なら既定の hinotike 本番ホスト）。
+ * RUNNER（Node・CORS なし）には影響しない。
+ */
+const DEFAULT_SCAN_CORS_ORIGINS = ["https://hinotike.hinogakuenpta.org"];
+
+function scanCorsOrigin(env: Env, request: Request): string | null {
+  const origin = request.headers.get("Origin");
+  if (!origin) return null; // 同一オリジン/非ブラウザ（RUNNER 等）はヘッダー不要
+  const allowed = (env.SCAN_CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const list = allowed.length > 0 ? allowed : DEFAULT_SCAN_CORS_ORIGINS;
+  return list.includes(origin) ? origin : null;
+}
+
+function corsHeadersFor(env: Env, request: Request): Record<string, string> {
+  const origin = scanCorsOrigin(env, request);
+  if (!origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Vary": "Origin",
+  };
+}
+
+/** 応答に（許可 Origin のときだけ）CORS ヘッダーを付けて返す */
+function withCors(res: Response, env: Env, request: Request): Response {
+  const headers = corsHeadersFor(env, request);
+  if (Object.keys(headers).length === 0) return res;
+  const patched = new Response(res.body, res);
+  for (const [k, v] of Object.entries(headers)) patched.headers.set(k, v);
+  return patched;
+}
+
+/**
+ * イベント系 API のゲート（M5 刷新・2026-12-26）:
+ * - HUB_TOKEN（RUNNER・マシン用）は従来どおり全イベント API で受理
+ * - **checkin/search は hinotike スキャン担当 JWT も受理**（hinotike プロジェクトの JWKS 検証
+ *   + is_registered_user() RPC による登録判定。docs/auth-login-design.md §実装要素 2）。
+ *   ※ 印刷キュー等の DO 中継 route にはスキャン JWT を通さない（券面データ＝氏名を含むため）。
+ */
+async function requireEventAuth(request: Request, env: Env, isScanPath: boolean): Promise<AuthWho | Response> {
+  const auth = request.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return unauthorized();
+  const token = auth.slice(7).trim();
+  if (env.HUB_TOKEN && token === env.HUB_TOKEN) return { via: "token" };
+  if (isScanPath && token.split(".").length === 3) {
+    const chk = await checkScanner(token, env);
+    if (chk.ok) return { email: chk.identity.email, via: "jwt" };
+    return Response.json(
+      {
+        error: chk.reason === "not-registered" ? "hinotike の利用者として登録されていません" : "unauthorized",
+        reason: chk.reason,
+        detail: chk.detail,
+      },
+      { status: chk.reason === "not-registered" ? 403 : 401 },
     );
   }
   return unauthorized();
@@ -208,15 +271,37 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return unauthorized();
     }
 
-    // 認証ゲート（2026-12-25 刷新）:
-    // - イベント系 API（/api/event/*）: HUB_TOKEN のまま（RUNNER・マシン用。
-    //   hinotike スキャン担当 JWT は M5 で追加）
-    //   例外的に enroll は役員操作 → 役員 JWT も受理
+    // 認証ゲート（2026-12-25 刷新・2026-12-26 M5 追加）:
+    // - イベント系 API（/api/event/*）: HUB_TOKEN（RUNNER・マシン用）に加え、
+    //   **checkin/search は hinotike スキャン担当 JWT も受理**（M5・docs/auth-login-design.md）。
+    //   例外的に enroll は役員操作 → 役員 JWT（requireAuth）のまま
     // - 管理系 API: HUB_TOKEN（移行期間 fallback）または役員 JWT
-    let officerEmail: string | undefined;
+    // - CORS: hinotike（ブラウザ）からの checkin/search のため preflight(OPTIONS) を処理し、
+    //   許可 Origin には応答ヘッダーを付ける（RUNNER は Origin を送らないので無影響）
+    const isEventPath = url.pathname.startsWith("/api/event/");
     const isEnrollPath = /^\/api\/event\/[^/]+\/enroll$/.test(url.pathname);
-    if (url.pathname.startsWith("/api/event/") && !isEnrollPath) {
-      if (!checkAuth(request, env)) return unauthorized();
+    const isScanPath = /^\/api\/event\/[^/]+\/(checkin|search)$/.test(url.pathname);
+    if (isEventPath && request.method === "OPTIONS") {
+      // preflight は認証ヘッダーを運ばないため、Origin 許可の確認だけ行って返す
+      const origin = scanCorsOrigin(env, request);
+      if (!origin) return new Response(null, { status: 204 });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Authorization, Content-Type",
+          "Access-Control-Max-Age": "86400",
+          "Vary": "Origin",
+        },
+      });
+    }
+    let officerEmail: string | undefined;
+    let scannerEmail: string | undefined; // スキャン JWT 通過者（受付ログの監査用）
+    if (isEventPath && !isEnrollPath) {
+      const who = await requireEventAuth(request, env, isScanPath);
+      if (who instanceof Response) return who; // CORS は最上位 fetch ラッパーでまとめて付与
+      if (who.via === "jwt") scannerEmail = who.email;
     } else {
       const who = await requireAuth(request, env);
       if (who instanceof Response) return who;
@@ -477,9 +562,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return Response.json({ status: "done", number, message: "記録済みです。「印刷済みです」と案内してください" });
       }
 
-      // ③ 受付ログ追記（番号・日時・窓口・結果のみ。氏名は書かない）
+      // ③ 受付ログ追記（番号・日時・窓口・結果のみ。氏名は書かない。
+      //    スキャン JWT 経由なら操作者の email を監査目的で5列目に添える）
       await ensureReceptionLog(sa, ledgerId);
-      await appendCheckinLog(sa, ledgerId, [number, new Date().toISOString(), windowNo, "recorded"]);
+      await appendCheckinLog(sa, ledgerId, scannerEmail ? [number, new Date().toISOString(), windowNo, "recorded", scannerEmail] : [number, new Date().toISOString(), windowNo, "recorded"]);
 
       // ④ 印刷キュー投入（券面スナップショットは DO メモリのみ・終了時破棄）
       const enqueueRes = await stub.fetch(
@@ -622,10 +708,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
 // 最上位の受け: 捕捉されなかった例外も JSON で返す（HTML エラーページを出さない）。
 // 429/5xx（Sheets quota 超過など）は retry:true を付けてクライアント側の再試行を促す。
+// /api/event/* の応答には（許可 Origin のときだけ）CORS ヘッダーを付ける（M5・hinotike 直結用）。
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
-      return await handle(request, env);
+      const res = await handle(request, env);
+      if (new URL(request.url).pathname.startsWith("/api/event/")) return withCors(res, env, request);
+      return res;
     } catch (err) {
       const e = err instanceof LedgerError ? err : null;
       const status = e?.status ?? 500;

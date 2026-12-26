@@ -3,7 +3,8 @@
 状態: **役員側は実装・デプロイ済み**（2026-12-25・Version c175a0b0。API 側実測済み、
 実ログイン確認は「Supabase Redirect URLs 登録＋役員 membership」の前提後・hub/README.md 参照）。
 **公開 URL は `https://vms.hinogakuenpta.org` に決定**（2026-12-25・Cloudflare カスタムドメイン・
-DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（スキャン担当 JWT 接続）は仕様決定待ち。
+DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（スキャン担当 JWT 接続）は
+**HUB 側検証を 2026-12-26 に実装済み**（checkScanner・m5-hinotike-integration.md §7。デプロイ待ち）。
 
 ## 確定した方向（2026-12-25 ユーザー確認）
 
@@ -98,8 +99,10 @@ DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（�
 2. **Worker 側 JWT 検証（2 issuer）**: `iss` claims で JWKS を選び検証する経路を追加:
    - 役員 API（catalog/mapping/rows 等）: `iss=ekthiamerkjgnqxdzlih` ＋ `hinogaku` tenant membership
      （slug は `VMS_TENANT_SLUG` 定数。将来の多 tenant 化に備えて引数化の口だけ用意）
-   - checkin（M5）: `iss=gfcqidgvrtxxosthulna`（hinotike）＋ スキャン許可（hinotike 側の
-     認可をそのまま信頼するか、HUB 側で allowlist を持つかは M5 で決定）
+   - checkin（M5）: `iss=gfcqidgvrtxxosthulna`（hinotike）＋ スキャン許可 →
+     **2026-12-26 実装済み**: hinotike 側の認可（ログイン+users 登録）をそのまま信頼する方式
+     （`is_registered_user()` RPC を本人トークン+RLS で呼ぶ。HUB 側に allowlist は持たない）。
+     search も同経路。印刷キュー等の DO 中継 route はトークンのまま。
    **HUB_TOKEN はマシン用（RUNNER）として存続**。移行期間中の fallback は論点2。
 3. **ページ側**: supabase-js 埋め込み（CDN）＋ Google OAuth（同一 client）＋ セッションは
    localStorage 復元で再ログイン不要。hinotike の GoogleLoginButton パターンが参考。

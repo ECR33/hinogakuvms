@@ -29,3 +29,10 @@ new_sqlite_classes = ["EventRoom"]
 [vars]
 SUPABASE_URL = "https://ekthiamerkjgnqxdzlih.supabase.co"
 SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ygAHS-nun5vo3AuQQEXMrA_QT86f0jK"
+# M5（2026-12-26）: hinotike スキャン担当 JWT の検証用（公開情報・secret ではない）。
+# - HINOTIKE_SUPABASE_URL/KEY: hinotike 側 Supabase プロジェクト（JWKS 検証 + is_registered_user() RPC 用）
+# - SCAN_CORS_ORIGINS: hinotike 本番ホスト（チェックインをブラウザから直接叩くため）。
+#   未設定なら既定値（https://hinotike.hinogakuenpta.org）を使用。
+HINOTIKE_SUPABASE_URL = "https://gfcqidgvrtxxosthulna.supabase.co"
+HINOTIKE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_o7Sn77jmVjbr3wgBz3UVWQ__3vhcvcj"
+SCAN_CORS_ORIGINS = "https://hinotike.hinogakuenpta.org"

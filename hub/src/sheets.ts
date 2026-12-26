@@ -350,7 +350,7 @@ export async function writeMapping(
 // ---- 受付ログ（追記専用・氏名を書かない） ----
 
 const LOG_SHEET = "受付ログ";
-const LOG_HEADER = ["受付番号", "日時", "窓口", "結果"];
+const LOG_HEADER = ["受付番号", "日時", "窓口", "結果", "操作者"]; // 操作者: スキャン JWT 経由のときだけ埋まる（M5）
 
 /** 受付ログタブを作成（未作成時）。既存なら何もしない */
 // 受付ログ存在チェックのキャッシュ（確認済みなら 10 分間は再確認しない。
@@ -367,7 +367,7 @@ export async function ensureReceptionLog(
   await ensureSheet(sa, spreadsheetId, LOG_SHEET);
   const first = await getValues(sa, spreadsheetId, `${LOG_SHEET}!1:1`);
   if ((first[0] ?? []).length === 0) {
-    await updateValues(sa, spreadsheetId, `${LOG_SHEET}!A1:D1`, [LOG_HEADER]);
+    await updateValues(sa, spreadsheetId, `${LOG_SHEET}!A1:E1`, [LOG_HEADER]);
   }
   logCheckCache.set(spreadsheetId, Date.now());
 }

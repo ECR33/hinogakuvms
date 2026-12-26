@@ -42,16 +42,18 @@ function b64urlDecode(s: string): Buffer {
   return Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
 
-/** JWKS 缓存（1 時間 TTL・isolate メモリ） */
-let jwksCache: { keys: JwkKey[]; expiresAt: number } | null = null;
+/** JWKS 缓存（1 時間 TTL・isolate メモリ・プロジェクト URL ごとに1本） */
+const jwksCaches = new Map<string, { keys: JwkKey[]; expiresAt: number }>();
 
 async function getJwks(supabaseUrl: string): Promise<JwkKey[]> {
-  if (jwksCache && jwksCache.expiresAt > Date.now()) return jwksCache.keys;
+  const cached = jwksCaches.get(supabaseUrl);
+  if (cached && cached.expiresAt > Date.now()) return cached.keys;
   const res = await fetch(`${supabaseUrl}/auth/v1/.well-known/jwks.json`);
   if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
   const json = (await res.json()) as { keys: JwkKey[] };
-  jwksCache = { keys: json.keys, expiresAt: Date.now() + 60 * 60_000 };
-  return json.keys;
+  const entry = { keys: json.keys, expiresAt: Date.now() + 60 * 60_000 };
+  jwksCaches.set(supabaseUrl, entry);
+  return entry.keys;
 }
 
 /** 署名検証（RS256 本体・ES256 は raw→DER 変換して対応）。不正な header JSON は false。 */
@@ -166,5 +168,80 @@ export async function checkOfficer(
     return { ok: true, identity: { email: payload.email, sub: payload.sub ?? "" } };
   } catch (err) {
     return { ok: false, reason: "invalid", detail: `membership 照合失敗: ${String(err)}` };
+  }
+}
+
+/**
+ * スキャン担当（M5・hinotike）の JWT を検証する（docs/auth-login-design.md §実装要素 2）。
+ *
+ * 認可は **hinotike 側のものをそのまま信頼**する方針（2026-12-25 確定・2026-12-26 実装）:
+ * - 署名検証: hinotike の Supabase プロジェクト（HINOTIKE_SUPABASE_URL）の JWKS でのみ検証できる
+ *   → 「そのプロジェクトが発行したトークン」であることの証明になる（iss は緩く扱う）。
+ * - 登録判定: hinotike の requireRegisteredUser と同じ `is_registered_user()` RPC を
+ *   **本人のトークン+RLS** で呼ぶ（service role 不使用・revoke も反映される）。
+ *   membership 照合と同じ「他人の権限で読めない」構造。
+ */
+export type ScannerCheck =
+  | { ok: true; identity: OfficerIdentity }
+  | { ok: false; reason: "invalid" | "expired" | "not-registered"; detail?: string };
+
+export async function checkScanner(
+  token: string,
+  env: { HINOTIKE_SUPABASE_URL?: string; HINOTIKE_SUPABASE_PUBLISHABLE_KEY?: string },
+): Promise<ScannerCheck> {
+  const url = env.HINOTIKE_SUPABASE_URL;
+  const key = env.HINOTIKE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return { ok: false, reason: "invalid", detail: "HINOTIKE_SUPABASE_URL/KEY 未設定" };
+
+  const parts = token.split(".");
+  if (parts.length !== 3) return { ok: false, reason: "invalid", detail: "JWT ではありません" };
+  const [headerB64, payloadB64, sigB64] = parts;
+
+  let keys: JwkKey[];
+  try {
+    keys = await getJwks(url);
+  } catch (err) {
+    return { ok: false, reason: "invalid", detail: `JWKS 取得失敗: ${String(err)}` };
+  }
+
+  const headerJson = b64urlDecode(headerB64).toString("utf8");
+  if (!verifySignature(headerJson, `${headerB64}.${payloadB64}`, sigB64, keys)) {
+    return { ok: false, reason: "invalid", detail: "署名検証失敗" };
+  }
+
+  let payload: { sub?: string; email?: string; exp?: number; iss?: string };
+  try {
+    payload = JSON.parse(b64urlDecode(payloadB64).toString("utf8"));
+  } catch {
+    return { ok: false, reason: "invalid", detail: "payload JSON が不正" };
+  }
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.exp !== undefined && payload.exp < now) return { ok: false, reason: "expired" };
+  // iss はプロジェクト URL 系であれば許容（checkOfficer と同じ緩い扱い）
+  if (payload.iss && !payload.iss.startsWith(url.replace(/\/$/, ""))) {
+    return { ok: false, reason: "invalid", detail: `iss 不一致: ${payload.iss}` };
+  }
+  if (!payload.email) return { ok: false, reason: "invalid", detail: "email クレームなし" };
+
+  // 登録判定: hinotike の is_registered_user() を本人トークン+RLS で呼ぶ
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/is_registered_user`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, reason: "invalid", detail: `登録照合拒否: ${res.status}` };
+    }
+    if (!res.ok) {
+      return { ok: false, reason: "invalid", detail: `登録照合失敗: ${res.status}` };
+    }
+    const registered = (await res.json()) as boolean;
+    if (!registered) {
+      return { ok: false, reason: "not-registered", detail: "hinotike の利用者として登録されていません" };
+    }
+    return { ok: true, identity: { email: payload.email, sub: payload.sub ?? "" } };
+  } catch (err) {
+    return { ok: false, reason: "invalid", detail: `登録照合失敗: ${String(err)}` };
   }
 }
