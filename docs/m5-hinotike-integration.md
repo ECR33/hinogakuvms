@@ -1,6 +1,6 @@
 # M5 — hinotike（SCAN 側）HUB 統合計画
 
-作成: 2026-12-24 / 状態: **仕様決定済み・実装完了（2026-12-26・デプロイ待ち）**
+作成: 2026-12-24 / 状態: **仕様決定済み・実装・本番デプロイ完了（2026-12-26）**
 （決定と実装の内容は §7。論点は §5-Q1〜Q4 すべて解消済み）
 
 ## 1. 調査結果（hinotike の現状）
@@ -110,7 +110,8 @@ scan.vue はユーザーの動作中アプリのコア（モード・ミラー�
   **CORS**: 許可 Origin（`SCAN_CORS_ORIGINS`・既定 hinotike 本番ホスト）に preflight と応答ヘッダーを付与。
   受付ログにスキャン JWT 経由のときだけ **操作者 email を5列目**（`LOG_HEADER` 拡張）。
 - `wrangler.toml`: vars 3 つ追加（公開鍵のみ・secret ではない）。型チェック済み・
-  wrangler dev で preflight/401/トークン経路/DO route 遮断を確認済み。**デプロイは未実行**。
+  wrangler dev で preflight/401/トークン経路/DO route 遮断を確認済み。
+  **2026-12-26 本番デプロイ済み**（Version c85b9604・本番で preflight/401 実測）。
 
 **hinotike（別リポジトリ）**:
 - `shared/utils/hub.ts`（新設）: QR payload パーサ（`parseCheckinPayload`・受付QR以外の形式は拒む）
@@ -123,6 +124,8 @@ scan.vue はユーザーの動作中アプリのコア（モード・ミラー�
 - `nuxt.config.ts`: `runtimeConfig.public.hubUrl`（dev で wrangler dev を指すとき用上書き。既定は本番 URL）。
 - 認証: hinotike のセッション（Supabase cookie）の access_token をそのまま Bearer で使用。
   **HUB_TOKEN の配布はスキャン担当には不要**。vue-tsc 型チェック・vitest 257 件・本番ビルド 모두通過。
+  **2026-12-26 main へ push → GitHub Actions（テスト・型チェック・ビルド込み）で本番デプロイ済み**
+  （/hub-scan は認証ミドルウェア保護下で配信用確認済み）。
 
 ### 運用フロー（確定）
 
@@ -134,6 +137,7 @@ scan.vue はユーザーの動作中アプリのコア（モード・ミラー�
 
 ### 残作业
 
-- **デプロイ**: hub（`npm run deploy`）と hinotike（`npm run deploy:cf`）は未実行
+- ~~デプロイ~~ **完了**（2026-12-26: hub は `npm run deploy`・hinotike は push で CI デプロイ。
+  hinogakuvms は git remote 未設定のため push ではなく手動デプロイ）
 - **実機確認**: 受付端末での実 QR スキャン→印刷 end-to-end（M7 リハーサルに合流させるとよい）
 - slack2mail 側の名簿への形式列追加（式列）は Google 側作業

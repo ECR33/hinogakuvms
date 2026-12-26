@@ -4,7 +4,7 @@
 実ログイン確認は「Supabase Redirect URLs 登録＋役員 membership」の前提後・hub/README.md 参照）。
 **公開 URL は `https://vms.hinogakuenpta.org` に決定**（2026-12-25・Cloudflare カスタムドメイン・
 DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（スキャン担当 JWT 接続）は
-**HUB 側検証を 2026-12-26 に実装済み**（checkScanner・m5-hinotike-integration.md §7。デプロイ待ち）。
+**HUB 側検証を 2026-12-26 に実装・本番デプロイ済み**（checkScanner・m5-hinotike-integration.md §7）。
 
 ## 確定した方向（2026-12-25 ユーザー確認）
 
