@@ -732,3 +732,14 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   未認証 302→/login・root 200。**deploy: vms Version efe4691c**。
   教訓: **hub の *-ui.ts 改修は vms の独立ページには反映されない**。両画面が対象の機能は
   両側の実装＋デプロイが必要（vms は callHub が body を透過するため API 側は変更不要）。
+- 2026-12-27: ユーザー報告 — **MAPPER で「券面デザイン」が「未設定」のみ（デザインは作成済み）**。
+  真の原因: vms の `/api/designs`（designs.get.ts）が **proxyHub 一本**（呼び出し側の
+  Authorization を透過・designer 同一オリジン用の設計）だったため、vms 自身のページ
+  （mapper.vue の $fetch・cookie 認証で Authorization ヘッダーなし）のリクエストは
+  hub で 401 → 一覧が空 → ドロップダウンに「未設定」のみ。一方 catalog/headers/mapping は
+  requireOfficer＋callHub（server token 注入）で動作済みのため保存は成功していた。
+  **修正（二重モード化）**: Authorization あり（designer）→ proxyHub 透過（hub が per-user 認可）／
+  なし（vms ページ）→ requireOfficer 後 callHub（headers/mapping と同じ流儀）。
+  あわせて mapper.vue のデザイン取得失敗を**画面表示**化（黙って握りつぶしていたため
+  「未設定のみ」に見え調査できなかった）。検証: build OK・本番 未認証 401／偽 token 401／root 200。
+  deploy: vms Version acadeb99。実環境（作成済みデザインが MAPPER に並ぶ）はユーザー実クリックで最終確認。

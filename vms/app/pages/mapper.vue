@@ -41,6 +41,8 @@ const printColumns = ref<string[]>([])
 // 券面デザイン選択（P3・2026-12-27）: id。空文字＝未設定（RUNNER 既定）
 const printDesign = ref('')
 const designs = ref<TicketDesignSummary[]>([])
+// デザイン一覧の取得失敗を画面に出す（黙って握りつぶすと「未設定のみ」に見え、原因調査ができない）
+const designsMsg = ref('')
 const saveMsg = ref('')
 const saveOk = ref(false)
 const saving = ref(false)
@@ -65,12 +67,14 @@ async function loadCatalog() {
   } finally {
     loadingList.value = false
   }
-  // デザイン一覧（P3・2026-12-27）: catalog の成否に関わらず別取得（失敗時は空リストのまま）
+  // デザイン一覧（P3・2026-12-27）: catalog の成否に関わらず別取得。失敗は画面に出す
+  // （黙って握りつぶすと「未設定のみ」に見え、原因の調査ができないため 2026-12-27 に見直した）
+  designsMsg.value = ''
   try {
     const d = await $fetch<{ designs?: TicketDesignSummary[] }>('/api/designs')
     designs.value = d.designs ?? []
-  } catch {
-    /* 取得失敗は空リストのまま（ドロップダウンは「未設定」のみ） */
+  } catch (e) {
+    designsMsg.value = `デザイン一覧の読み込み失敗: ${errMsg(e)}（ドロップダウンは「未設定」のみになります）`
   }
 }
 
@@ -224,6 +228,7 @@ onMounted(loadCatalog)
         <option value="">（未設定 — RUNNER 既定のデザインを使用）</option>
         <option v-for="d in designs" :key="d.id" :value="d.id">{{ d.name || d.id }}（{{ d.id }}）</option>
       </select>
+      <p v-if="designsMsg" class="mt-1 text-xs text-red-700">{{ designsMsg }}</p>
 
       <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">
         <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '設定タブへ保存' }}
