@@ -11,10 +11,14 @@
  * RUNNER の管理画面（リプリント）と SCAN のためた記録で回復する（runbook 準拠）。
  */
 
+import type { TicketDesign } from "./sheets";
+
 export interface PrintJob {
   id: string;
   /** 券面スナップショット（しめい・カテゴリ・窓口・到着時刻など）。PII のためメモリのみ */
   fields: Record<string, string>;
+  /** 券面デザイン（HUB が解決して同梱・RUNNER が描画に使う）。未設定なら RUNNER 既定 */
+  design?: TicketDesign;
   createdAt: number;
   status: "pending" | "printed" | "failed";
 }
@@ -68,11 +72,13 @@ export class EventRoom {
       }
 
       case "/enqueue": {
-        // 記録確定後の印刷ジョブ投入（M3 の受付フローから呼ばれる）
-        const body = (await request.json()) as { id?: string; fields?: Record<string, string> };
+        // 記録確定後の印刷ジョブ投入（M3 の受付フローから呼ばれる）。
+        // design は HUB が解決して同梱する券面デザイン（P2/P3・2026-12-26）。
+        const body = (await request.json()) as { id?: string; fields?: Record<string, string>; design?: TicketDesign };
         const job: PrintJob = {
           id: body.id ?? crypto.randomUUID(),
           fields: body.fields ?? {},
+          design: body.design,
           createdAt: Date.now(),
           status: "pending",
         };

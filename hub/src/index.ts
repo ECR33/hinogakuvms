@@ -4,6 +4,7 @@
  * 公開ルート:
  *   GET  /                    ランディング（役員ログイン・operation 選択・静的ページ）
  *   GET  /mapper              MAPPER 管理画面（列割当 UI・静的ページ）
+ *   GET  /designer            DESIGNER 券面デザイン作成画面（静的ページ・2026-12-26 P2）
  *   GET  /enroll              ENROLL 当日登録（静的ページ）
  *   GET  /catalog             catalog メンテ画面（静的ページ）
  *   GET  /api/whoami          認証状況（HUB_TOKEN or 役員 JWT）
@@ -12,6 +13,10 @@
  *   GET  /api/ledger/headers  LEDGER の全シート先頭行を検出（?event=<code> でカタログ解決）
  *   GET  /api/mapping         名簿の「設定」タブからマッピング読取（?event=<code>）
  *   POST /api/mapping         マッピングを名簿の「設定」タブへ書込（?event=<code>）
+ *   GET  /api/designs         券面デザイン一覧（catalog 帳簿 "designs" タブ）
+ *   POST /api/designs         デザイン upsert（validateDesign 通す・"designs" タブへ）
+ *   DELETE /api/designs?id=   デザイン削除
+ *   POST /api/designs/test    サンプル fields＋design をイベント印刷キューへ投入（テスト印刷）
  *   ANY  /api/event/:eventId/*  EventRoom DO への仲介（M3/M4 で Scan・Runner が利用）
  *   GET  /api/health          稼働確認
  *
@@ -41,12 +46,18 @@ import {
   clearValues,
   findParticipantByNumber,
   searchParticipants,
+  readDesigns,
+  writeDesign,
+  deleteDesign,
+  validateDesign,
   LedgerError,
   type ServiceAccount,
   type LedgerMapping,
+  type TicketDesign,
 } from "./sheets";
 import { checkOfficer, checkScanner, VMS_TENANT_SLUG } from "./auth";
 import { MAPPER_HTML } from "./mapper-ui";
+import { DESIGNER_HTML } from "./designer-ui";
 import { ENROLL_HTML } from "./enroll-ui";
 import { LANDING_HTML } from "./landing-ui";
 import { CATALOG_HTML } from "./catalog-ui";
@@ -200,6 +211,22 @@ async function resolveLedgerId(
   return env.SPREADSHEET_ID ?? null;
 }
 
+// イベント名（catalog の title）を解決する（2026-12-27）。券面の「イベント由来の固定表示」用システム項目。
+// catalogCache を共有（resolveLedgerId と同じ 5 分 TTL）。catalog 未設定・sa 無・code 無は "" 。
+async function resolveEventTitle(
+  env: Env,
+  sa: ServiceAccount | null,
+  eventCode?: string,
+): Promise<string> {
+  if (!env.CATALOG_SPREADSHEET_ID || !eventCode || !sa) return "";
+  if (!catalogCache || catalogCache.expiresAt < Date.now()) {
+    const entries = await readCatalog(sa, env.CATALOG_SPREADSHEET_ID);
+    catalogCache = { entries, expiresAt: Date.now() + 5 * 60_000 };
+  }
+  const hit = catalogCache.entries.find((e) => e.eventCode === eventCode);
+  return hit?.title ?? "";
+}
+
 async function handle(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
@@ -243,6 +270,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
     // catalog メンテ画面（役員向け・ログイン必須）
     if (url.pathname === "/catalog") {
       const html = CATALOG_HTML
+        .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
+        .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
+      return new Response(html, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    // DESIGNER 券面デザイン作成画面（2026-12-26・P2）。designs タブの読み書き＋テスト印刷。
+    // 認証は API 側（/api/designs）で requireAuth。ページ自体は静的配信。
+    if (url.pathname === "/designer") {
+      const html = DESIGNER_HTML
         .replaceAll("__SUPABASE_URL__", env.SUPABASE_URL ?? "")
         .replaceAll("__SUPABASE_KEY__", env.SUPABASE_PUBLISHABLE_KEY ?? "");
       return new Response(html, {
@@ -470,6 +508,103 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
     }
 
+    // ---- 券面デザイン（DESIGNER・2026-12-26 P2）----
+    // 保管: catalog 帳簿の "designs" タブ（CATALOG_SPREADSHEET_ID 優先・なければ SPREADSHEET_ID）。
+    // GET 一覧 / POST upsert（validateDesign 通す）/ DELETE?id= / POST test（印刷キューへサンプル job）
+    // いずれも管理系 → 上で requireAuth 通過済み（officerEmail or token）。
+    if (url.pathname === "/api/designs" || url.pathname === "/api/designs/test") {
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      const designsSheetId = env.CATALOG_SPREADSHEET_ID ?? env.SPREADSHEET_ID;
+      if (!designsSheetId) {
+        return Response.json({ error: "designs 保管先未設定（CATALOG_SPREADSHEET_ID / SPREADSHEET_ID）" }, { status: 503 });
+      }
+
+      if (url.pathname === "/api/designs/test") {
+        if (request.method !== "POST") return Response.json({ error: "method not allowed" }, { status: 405 });
+        let body: { eventId?: string; design?: TicketDesign };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "invalid JSON body" }, { status: 400 });
+        }
+        const eventId = String(body.eventId ?? "").trim();
+        if (!eventId) return Response.json({ error: "eventId は必須です" }, { status: 400 });
+        const design = body.design;
+        if (!design) return Response.json({ error: "design は必須です" }, { status: 400 });
+        const verr = validateDesign(design);
+        if (verr) return Response.json({ error: verr }, { status: 400 });
+        // 印刷キューは DO（eventId 単位）。ledger 解決は不要（ enqueue のみ）。
+        const now = new Date().toISOString();
+        const sa = serviceAccount(env);
+        const eventTitle = await resolveEventTitle(env, sa, eventId);
+        const sampleFields: Record<string, string> = {
+          よみがな: "ひらがなテスト",
+          カテゴリ: "地域",
+          受付番号: "001",
+          窓口: "W-TEST",
+          到着時刻: now,
+          印刷時刻: now,
+          イベント名: eventTitle || "(イベント名)",
+          イベントコード: eventId,
+        };
+        const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+        const enqueueRes = await stub.fetch(
+          new Request("https://do.internal/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fields: sampleFields, design }),
+          }),
+        );
+        const enq = (await enqueueRes.json()) as { job?: { id: string; status: string } };
+        console.log(`designer test print enqueued by ${officerEmail ?? "token"}: ${eventId}`);
+        return Response.json({ ok: true, eventId, job: enq.job ?? null });
+      }
+
+      if (request.method === "GET") {
+        try {
+          const designs = await readDesigns(sa, designsSheetId);
+          return Response.json({ designs });
+        } catch (err) {
+          const e = err as LedgerError;
+          return Response.json({ error: e.message, status: e.status ?? 500 }, { status: e.status ?? 500 });
+        }
+      }
+      if (request.method === "POST") {
+        let body: { design?: TicketDesign };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "invalid JSON body" }, { status: 400 });
+        }
+        const design = body.design;
+        if (!design) return Response.json({ error: "design は必須です" }, { status: 400 });
+        const verr = validateDesign(design);
+        if (verr) return Response.json({ error: verr }, { status: 400 });
+        try {
+          const result = await writeDesign(sa, designsSheetId, design);
+          console.log(`design ${result} by ${officerEmail ?? "token"}: ${design.id}`);
+          return Response.json({ ok: true, result, design });
+        } catch (err) {
+          const e = err as LedgerError;
+          return Response.json({ error: e.message, status: e.status ?? 500 }, { status: e.status ?? 500 });
+        }
+      }
+      if (request.method === "DELETE") {
+        const id = (url.searchParams.get("id") ?? "").trim();
+        if (!id) return Response.json({ error: "id は必須です" }, { status: 400 });
+        try {
+          const rowIndex = await deleteDesign(sa, designsSheetId, id);
+          console.log(`design deleted by ${officerEmail ?? "token"}: ${id} (row ${rowIndex})`);
+          return Response.json({ ok: true, deletedRow: rowIndex, id });
+        } catch (err) {
+          const e = err as LedgerError;
+          return Response.json({ error: e.message, status: e.status ?? 500 }, { status: e.status ?? 500 });
+        }
+      }
+      return Response.json({ error: "method not allowed" }, { status: 405 });
+    }
+
     // 一時 admin（M3 テストの seed/cleanup 用・HUB_TOKEN ゲート・検証後に除去）
     // op: append {values} / read / deleteByPrefix {prefix, column?}
     if (url.pathname === "/api/admin/rows") {
@@ -562,18 +697,25 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return Response.json({ status: "done", number, message: "記録済みです。「印刷済みです」と案内してください" });
       }
 
+      // 窓口で処理した時刻（受付ログ・券面の 到着時刻/印刷時刻 で共有する）。
+      // 印刷時刻は RUNNER stamp ではなく窓口処理時刻でよい（2026-12-26 ユーザー指定）。
+      const nowIso = new Date().toISOString();
+
       // ③ 受付ログ追記（番号・日時・窓口・結果のみ。氏名は書かない。
       //    スキャン JWT 経由なら操作者の email を監査目的で5列目に添える）
       await ensureReceptionLog(sa, ledgerId);
-      await appendCheckinLog(sa, ledgerId, scannerEmail ? [number, new Date().toISOString(), windowNo, "recorded", scannerEmail] : [number, new Date().toISOString(), windowNo, "recorded"]);
+      await appendCheckinLog(sa, ledgerId, scannerEmail ? [number, nowIso, windowNo, "recorded", scannerEmail] : [number, nowIso, windowNo, "recorded"]);
 
+      // イベント名（catalog title）をシステム項目として解決（券面のイベント由来固定表示用・2026-12-27）
+      const eventTitle = await resolveEventTitle(env, sa, eventId);
       // ④ 印刷キュー投入（券面スナップショットは DO メモリのみ・終了時破棄）
       const enqueueRes = await stub.fetch(
         new Request("https://do.internal/enqueue", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fields: { ...fields, 窓口: windowNo, 到着時刻: new Date().toISOString() },
+            // 窓口＝誰が処理したか／到着時刻・印刷時刻＝窓口で処理した時刻／イベント名・コードは catalog 由来のシステム項目
+            fields: { ...fields, 窓口: windowNo, 到着時刻: nowIso, 印刷時刻: nowIso, イベント名: eventTitle, イベントコード: eventId },
           }),
         }),
       );
@@ -671,20 +813,26 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (i >= 0) fields[col] = row[i] ?? "";
       }
 
+      // 窓口で処理した時刻（受付ログ・券面の 到着時刻/印刷時刻 で共有する）。
+      // 印刷時刻は RUNNER stamp ではなく窓口処理時刻でよい（2026-12-26 ユーザー指定）。
+      const nowIso = new Date().toISOString();
+
+      // イベント名（catalog title）をシステム項目として解決（券面のイベント由来固定表示用・2026-12-27）
+      const eventTitle = await resolveEventTitle(env, sa, eventId);
       // 印刷キュー投入（DO）
       const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
       const enqueueRes = await stub.fetch(
         new Request("https://do.internal/enqueue", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: { ...fields, 窓口: windowNo, 到着時刻: new Date().toISOString() } }),
+          body: JSON.stringify({ fields: { ...fields, 窓口: windowNo, 到着時刻: nowIso, 印刷時刻: nowIso, イベント名: eventTitle, イベントコード: eventId } }),
         }),
       );
       const enq = (await enqueueRes.json()) as { job?: { id: string; status: string } };
 
       // 受付ログ追記（番号・日時・窓口・結果 のみ）
       await ensureReceptionLog(sa, ledgerId);
-      await appendCheckinLog(sa, ledgerId, [number, new Date().toISOString(), windowNo, "当日登録"]);
+      await appendCheckinLog(sa, ledgerId, [number, nowIso, windowNo, "当日登録"]);
 
       return Response.json({ status: "enrolled", number, fields, job: enq.job ?? null });
     }

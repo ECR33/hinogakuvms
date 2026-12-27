@@ -347,6 +347,277 @@ export async function writeMapping(
   mappingCache.delete(spreadsheetId);
 }
 
+// ---- 券面デザイン（ディザイナーの出力・catalog 帳簿の "designs" タブに保管） ----
+//
+// 保管は HUB 側（中央管理・2026-12-26 ユーザー決定）。RUNNER は print_job に
+// 同梱されたデザインを受け取る（stateless・ローカル designs 不要）。
+// 行形式: id | name | json（1行目はヘッダー・json は TicketDesign のシリアライズ）
+
+export interface DesignStyle {
+  /** fontSizesMm のキー（large / base / small など）。省略時 base 相当 */
+  size?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
+export interface DesignRow {
+  /** fields のキー（mapping の printColumns ＋ システム項目: 窓口・到着時刻・印刷時刻） */
+  field?: string;
+  /** 固定文（field と排他） */
+  text?: string;
+  /** field の前の固定文（field と併用） */
+  prefix?: string;
+  /** 書式ヒント（例: hh:mm） */
+  format?: string;
+  style?: DesignStyle;
+  // ---- 自由配置（2026-12-27 ユーザー依頼・テキストボックス化）----
+  // 各行は券面上のテキストボックス。位置は券面ローカル mm（左上基準）。
+  // 未設定（旧デザイン）は縦積み（flow）として扱う → 読込時に積 Positions へ移行。
+  /** ボックス左上の x（mm・券面左端基準・0 以上） */
+  xMm?: number;
+  /** ボックス左上の y（mm・券面上端基準・0 以上） */
+  yMm?: number;
+  /** 幅モード: fit=コンテンツに合わせて伸びる / mm=指定 mm / roll=ロール紙の幅（widthMm） */
+  wMode?: "fit" | "mm" | "roll";
+  /** wMode=mm のときの幅（mm） */
+  wMm?: number;
+  /** テキストの寄せ: left / center / right（既定 left） */
+  align?: "left" | "center" | "right";
+}
+
+/** グラフィック要素（2026-12-27 ユーザー依頼: 区切り線・枠線・角丸）。
+ *  RUNNER 描画器（P4）が graphics（ラスタ）として描画する。太さ・角丸は mm。 */
+export interface GraphicElement {
+  /** 種別: line=区切り線 / box=枠（ボックス） */
+  kind: "line" | "box";
+  /** 左上 x（mm・券面左端基準・0 以上） */
+  xMm: number;
+  /** 左上 y（mm・券面上端基準・0 以上） */
+  yMm: number;
+  /** line: 長さ / box: 幅（mm・正） */
+  widthMm: number;
+  /** box の高さ（mm・正）。line では不使用 */
+  heightMm?: number;
+  /** 線の太さ／枠の線幅（mm・正）。省略時 既定 ~0.4 */
+  thicknessMm?: number;
+  /** box の角丸半径（mm・0 以上）。0=直角。省略時 0 */
+  cornerRadiusMm?: number;
+}
+
+export interface TicketDesign {
+  id: string;
+  name: string;
+  label: { continuous: boolean; autoCut: boolean; widthMm: number };
+  /** 印刷方向（2026-12-27）: portrait=縦（行を縦に積む・テープ幅が券面の幅）/
+   *  landscape=横（横長・内容が横に流れる・テープ幅が券面の高さ）。省略時 portrait。
+   *  実プリンタへの写像（命令列の向き）は P4 で確定する。 */
+  orientation?: "portrait" | "landscape";
+  /** サイズ名 → mm。行の style.size はこのキーを参照する */
+  fontSizesMm: Record<string, number>;
+  rows: DesignRow[];
+  /** グラフィック要素（区切り線・枠・角丸・任意・2026-12-27）。描画（ラスタ）は P4。 */
+  graphics?: GraphicElement[];
+  /** 編集時に使っていたグリッド幅（mm・2026-12-27 ユーザー依頼）。
+   *  読込時に gridStep へ復元し、続きの編集で位置が想定外に动くのを防ぐ。省略時 5。 */
+  gridMm?: number;
+}
+
+const DESIGNS_SHEET = "designs";
+const DESIGNS_HEADER = ["id", "name", "json"];
+
+/**
+ * "designs" タブをヘッダー付きで作成する（未作成時のみ）。
+ * readDesigns は values.slice(1)（1行目＝ヘッダーを飛ばす）で読むため、
+ * タブ作成時にヘッダーを書かないと最初の デザインが1行目に入り読取から漏れる
+ * （2026-12-26 スモークテストで実測・これを防ぐ）。writeCatalogRow の catalog
+ * タブ同様に、作成＋ヘッダー書込をセットで行う。
+ */
+async function ensureDesignsSheet(sa: ServiceAccount, spreadsheetId: string): Promise<void> {
+  const sheets = await listSheets(sa, spreadsheetId);
+  if (sheets.some((s) => s.title === DESIGNS_SHEET)) return;
+  await sheetsRequest(
+    sa,
+    `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+    { method: "POST", body: { requests: [{ addSheet: { properties: { title: DESIGNS_SHEET } } }] } },
+  );
+  await updateValues(sa, spreadsheetId, `${DESIGNS_SHEET}!A1:C1`, [DESIGNS_HEADER]);
+}
+
+/** デザイン読込の缓存（designs タブは滅多に変わらない。受付ごとの read を削減し
+ *  Sheets read quota(60/min) への負荷を下げる。writeDesign/deleteDesign で無効化） */
+const designsCache = new Map<string, { designs: TicketDesign[]; expiresAt: number }>();
+const DESIGNS_CACHE_MS = 5 * 60_000;
+
+/** "designs" タブがなければ作成する（ensureSheet を流用） */
+
+/**
+ * catalog 帳簿の "designs" タブからデザインを読む。タブ無しは「0件」として扱う。
+ */
+export async function readDesigns(sa: ServiceAccount, spreadsheetId: string): Promise<TicketDesign[]> {
+  const hit = designsCache.get(spreadsheetId);
+  if (hit && hit.expiresAt > Date.now()) return hit.designs;
+  let values: string[][];
+  try {
+    values = await getValues(sa, spreadsheetId, `${DESIGNS_SHEET}!1:200`);
+  } catch (err) {
+    // シート自体が無い（Sheets API 400）は「未設定＝0件」として扱う
+    if (err instanceof LedgerError && err.status === 400) {
+      designsCache.set(spreadsheetId, { designs: [], expiresAt: Date.now() + DESIGNS_CACHE_MS });
+      return [];
+    }
+    throw err;
+  }
+  const designs: TicketDesign[] = [];
+  for (const row of values.slice(1)) {
+    const id = (row[0] ?? "").trim();
+    const json = row[2] ?? "";
+    if (!id || !json) continue;
+    try {
+      const d = JSON.parse(json) as TicketDesign;
+      if (d && typeof d === "object" && Array.isArray(d.rows)) designs.push(d);
+    } catch {
+      // 壊れた JSON の行は読み飛ばし（編集で修復してもらう）
+    }
+  }
+  designsCache.set(spreadsheetId, { designs, expiresAt: Date.now() + DESIGNS_CACHE_MS });
+  return designs;
+}
+
+/**
+ * デザインを "designs" タブに upsert（id 一致で更新・無ければ末尾追加）。
+ * 書き込んだら缓存は無効化（同一 isolate 内の次の read で最新を読む）。
+ */
+export async function writeDesign(
+  sa: ServiceAccount,
+  spreadsheetId: string,
+  design: TicketDesign,
+): Promise<"updated" | "inserted"> {
+  await ensureDesignsSheet(sa, spreadsheetId);
+  const rows = await getValues(sa, spreadsheetId, `${DESIGNS_SHEET}!1:200`);
+  const line = [design.id, design.name, JSON.stringify(design)];
+  for (let i = 1; i < rows.length; i++) {
+    if ((rows[i][0] ?? "").trim() === design.id) {
+      await updateValues(sa, spreadsheetId, `${DESIGNS_SHEET}!A${i + 1}:C${i + 1}`, [line]);
+      designsCache.delete(spreadsheetId);
+      return "updated";
+    }
+  }
+  await appendValues(sa, spreadsheetId, DESIGNS_SHEET, [line]);
+  designsCache.delete(spreadsheetId);
+  return "inserted";
+}
+
+/**
+ * デザインを削除する（id 一致行を deleteDimension で除去・失敗時は値をクリア）。
+ * deleteRowsByPrefix と同じく、この環境では deleteDimension が "Unknown name sheetId"
+ * で拒否されることがあるため clearValues にフォールバックする。
+ */
+export async function deleteDesign(
+  sa: ServiceAccount,
+  spreadsheetId: string,
+  id: string,
+): Promise<number> {
+  const rows = await getValues(sa, spreadsheetId, `${DESIGNS_SHEET}!1:200`);
+  const idx = rows.findIndex((r, i) => i >= 1 && (r[0] ?? "").trim() === id);
+  if (idx < 0) throw new LedgerError(`designs に id '${id}' の行がありません`, 404);
+  const sheets = await listSheets(sa, spreadsheetId);
+  const meta = sheets.find((s) => s.title === DESIGNS_SHEET);
+  if (meta && meta.sheetId) {
+    try {
+      await sheetsRequest(
+        sa,
+        `spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+        {
+          method: "POST",
+          body: {
+            requests: [
+              { deleteDimension: { range: { sheetId: meta.sheetId, dimension: "ROWS", startIndex: idx, endIndex: idx + 1 } } },
+            ],
+          },
+        },
+      );
+    } catch {
+      await clearValues(sa, spreadsheetId, `${DESIGNS_SHEET}!A${idx + 1}:C${idx + 1}`);
+    }
+  } else {
+    await clearValues(sa, spreadsheetId, `${DESIGNS_SHEET}!A${idx + 1}:C${idx + 1}`);
+  }
+  designsCache.delete(spreadsheetId);
+  return idx + 1; // 削除した行番号（1-based・人間用表示）
+}
+
+/**
+ * デザインのスキーマ検証。問題なければ null、問題時はエラーメッセージ文字列。
+ * 保存（POST /api/designs）とテスト印刷の両前で呼ぶ。
+ */
+export function validateDesign(d: TicketDesign): string | null {
+  if (!d || typeof d !== "object") return "デザインオブジェクトではありません";
+  if (!d.id || typeof d.id !== "string" || d.id.trim() === "") return "id は必須です";
+  if (!/^[A-Za-z0-9_-]+$/.test(d.id.trim())) return "id は英数・ハイフン・アンダースコアのみ使用できます";
+  if (!d.name || typeof d.name !== "string" || d.name.trim() === "") return "name は必須です";
+  if (!d.label || typeof d.label !== "object") return "label は必須です";
+  if (typeof d.label.widthMm !== "number" || !(d.label.widthMm > 0)) return "label.widthMm は正の数値である必要があります";
+  if (typeof d.label.continuous !== "boolean") return "label.continuous は boolean である必要があります";
+  if (typeof d.label.autoCut !== "boolean") return "label.autoCut は boolean である必要があります";
+  if (d.orientation !== undefined && d.orientation !== "portrait" && d.orientation !== "landscape")
+    return "orientation は portrait / landscape のみ使用できます（省略時 portrait）";
+  if (d.gridMm !== undefined && (typeof d.gridMm !== "number" || !(d.gridMm > 0)))
+    return "gridMm は正の数値である必要があります（省略時 5）";
+  if (!d.fontSizesMm || typeof d.fontSizesMm !== "object" || Object.keys(d.fontSizesMm).length === 0)
+    return "fontSizesMm は少なくとも1件必要です";
+  for (const [k, v] of Object.entries(d.fontSizesMm)) {
+    if (typeof v !== "number" || !(v > 0)) return `fontSizesMm['${k}'] は正の数値である必要があります`;
+  }
+  if (!Array.isArray(d.rows) || d.rows.length === 0) return "rows は1行以上必要です";
+  for (let i = 0; i < d.rows.length; i++) {
+    const r = d.rows[i];
+    if (!r || typeof r !== "object") return `rows[${i}] が不正です`;
+    const hasField = typeof r.field === "string" && r.field.trim() !== "";
+    const hasText = typeof r.text === "string" && r.text !== "";
+    if (!hasField && !hasText) return `rows[${i}] は field か text のどちらかが必要です`;
+    if (hasField && hasText) return `rows[${i}] は field と text を同時に使えません`;
+    if (r.prefix !== undefined && typeof r.prefix !== "string") return `rows[${i}].prefix は文字列である必要があります`;
+    if (r.format !== undefined && typeof r.format !== "string") return `rows[${i}].format は文字列である必要があります`;
+    if (r.style !== undefined) {
+      if (typeof r.style !== "object") return `rows[${i}].style はオブジェクトである必要があります`;
+      const allowed = ["size", "bold", "italic", "underline"];
+      for (const k of Object.keys(r.style)) {
+        if (!allowed.includes(k)) return `rows[${i}].style に未知のキー '${k}' があります（size/bold/italic/underline のみ）`;
+      }
+      if (r.style.size !== undefined) {
+        if (typeof r.style.size !== "string" || !(r.style.size in d.fontSizesMm))
+          return `rows[${i}].style.size '${r.style.size}' は fontSizesMm に定義されていません`;
+      }
+      if (r.style.bold !== undefined && typeof r.style.bold !== "boolean") return `rows[${i}].style.bold は boolean である必要があります`;
+      if (r.style.italic !== undefined && typeof r.style.italic !== "boolean") return `rows[${i}].style.italic は boolean である必要があります`;
+      if (r.style.underline !== undefined && typeof r.style.underline !== "boolean") return `rows[${i}].style.underline は boolean である必要があります`;
+    }
+    // ---- 自由配置フィールドの検証（2026-12-27）----
+    if (r.xMm !== undefined && (typeof r.xMm !== "number" || !(r.xMm >= 0))) return `rows[${i}].xMm は 0 以上の数値である必要があります`;
+    if (r.yMm !== undefined && (typeof r.yMm !== "number" || !(r.yMm >= 0))) return `rows[${i}].yMm は 0 以上の数値である必要があります`;
+    if (r.wMode !== undefined && r.wMode !== "fit" && r.wMode !== "mm" && r.wMode !== "roll") return `rows[${i}].wMode は fit / mm / roll のみ使用できます`;
+    if (r.wMode === "mm" && (typeof r.wMm !== "number" || !(r.wMm > 0))) return `rows[${i}] は wMode=mm のとき wMm（正の数値）が必要です`;
+    if (r.align !== undefined && r.align !== "left" && r.align !== "center" && r.align !== "right") return `rows[${i}].align は left / center / right のみ使用できます`;
+  }
+  // ---- グラフィック要素の検証（2026-12-27）----
+  if (d.graphics !== undefined) {
+    if (!Array.isArray(d.graphics)) return "graphics は配列である必要があります";
+    for (let i = 0; i < d.graphics.length; i++) {
+      const g = d.graphics[i];
+      if (!g || typeof g !== "object") return `graphics[${i}] が不正です`;
+      if (g.kind !== "line" && g.kind !== "box") return `graphics[${i}].kind は line / box のみ使用できます`;
+      if (typeof g.xMm !== "number" || !(g.xMm >= 0)) return `graphics[${i}].xMm は 0 以上の数値である必要があります`;
+      if (typeof g.yMm !== "number" || !(g.yMm >= 0)) return `graphics[${i}].yMm は 0 以上の数値である必要があります`;
+      if (typeof g.widthMm !== "number" || !(g.widthMm > 0)) return `graphics[${i}].widthMm は正の数値である必要があります`;
+      if (g.kind === "box" && (typeof g.heightMm !== "number" || !(g.heightMm > 0))) return `graphics[${i}] は kind=box のとき heightMm（正の数値）が必要です`;
+      if (g.thicknessMm !== undefined && (typeof g.thicknessMm !== "number" || !(g.thicknessMm > 0))) return `graphics[${i}].thicknessMm は正の数値である必要があります`;
+      if (g.cornerRadiusMm !== undefined && (typeof g.cornerRadiusMm !== "number" || !(g.cornerRadiusMm >= 0))) return `graphics[${i}].cornerRadiusMm は 0 以上の数値である必要があります`;
+    }
+  }
+  return null;
+}
+
 // ---- 受付ログ（追記専用・氏名を書かない） ----
 
 const LOG_SHEET = "受付ログ";
