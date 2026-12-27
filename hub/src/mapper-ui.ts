@@ -7,7 +7,7 @@
  *      （localStorage に保持・fallback。ログイン済みならトークン入力は不要）
  *   2. catalog からイベントを選択
  *   3. 選択イベントの名簿ヘッダー＋既存マッピングを読み込み
- *   4. データシート・番号列・キー列・表示列・印刷列を割当
+ *   4. データシート・番号列・キー列・表示列・印刷列・券面デザインを割当
  *   5. 保存 → 名簿の「設定」タブへ書き込み（HUB /api/mapping）
  */
 
@@ -73,6 +73,9 @@ export const MAPPER_HTML = [
   '<div id="displayChecks" class="checks"></div>',
   '<label style="margin-top:12px">印刷列（券面に印刷する列）</label>',
   '<div id="printChecks" class="checks"></div>',
+  // 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design（デザイン id）。未選択＝RUNNER 既定
+  '<label style="margin-top:12px">券面デザイン（イベントごとに選択・DESIGNER で作成済み）</label>',
+  '<select id="designSelect"></select>',
   '<button id="save" style="margin-top:12px">設定タブへ保存</button>',
   '<div id="saveStatus" class="status" hidden></div>',
   '</div>',
@@ -127,6 +130,19 @@ export const MAPPER_HTML = [
   '  sel.innerHTML = "";',
   '  items.forEach(function (v) { var o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); });',
   '}',
+  // 券面デザイン選択の Dropdown（P3・2026-12-27）: 未設定（RUNNER 既定）＋作成済みデザイン。
+  // value=id・表示名は「name（id）」。current が該当idなら選択を復元。
+  'function fillDesignSelect(designs, current) {',
+  '  var sel = document.getElementById("designSelect");',
+  '  sel.innerHTML = "";',
+  '  var dft = document.createElement("option"); dft.value = ""; dft.textContent = "（未設定 — RUNNER 既定のデザインを使用）"; sel.appendChild(dft);',
+  '  (designs || []).forEach(function (d) {',
+  '    var o = document.createElement("option"); o.value = d.id;',
+  '    o.textContent = (d.name || d.id) + "（" + d.id + "）";',
+  '    if (current && d.id === current) o.selected = true;',
+  '    sel.appendChild(o);',
+  '  });',
+  '}',
   'function buildChecks(container, cols, pre) {',
   '  container.innerHTML = "";',
   '  cols.forEach(function (c) {',
@@ -161,6 +177,10 @@ export const MAPPER_HTML = [
   '      if (!entries.length) { show(document.getElementById("catalogStatus"), "catalog にイベント行がありません", false); return; }',
   '      fillSelect(document.getElementById("eventSelect"), entries.map(function (e) { return e.eventCode; }));',
   '      document.getElementById("eventCard").hidden = false;',
+  // デザイン一覧も先に読んでドロップダウンを用意（P3・2026-12-27。失敗時は loadEvent で再取得）
+  '      api("/api/designs").then(function (dres) {',
+  '        if (dres.status === 200) fillDesignSelect(dres.json.designs || [], "");',
+  '      });',
   '      show(document.getElementById("catalogStatus"), "catalog: " + entries.length + " 件のイベント", true);',
   '    });',
   '  });',
@@ -186,6 +206,10 @@ export const MAPPER_HTML = [
   '          var ks = document.getElementById("keySelect"); if (colsOf(m.sheetName).indexOf(m.keyColumn) >= 0) ks.value = m.keyColumn;',
   '          buildChecks(document.getElementById("displayChecks"), colsOf(m.sheetName), m.displayColumns);',
   '          buildChecks(document.getElementById("printChecks"), colsOf(m.sheetName), m.printColumns);',
+  // 券面デザインの選択を復元（P3・2026-12-27）: designs 一覧を再取得して printDesign を反映
+  '          api("/api/designs").then(function (dres) {',
+  '            if (dres.status === 200) fillDesignSelect(dres.json.designs || [], m.printDesign || "");',
+  '          });',
   '          note = "（既存設定を読み込みました）";',
   '        }',
   '        show(document.getElementById("eventStatus"), "シート " + sheets.length + " 件・列読込済 " + note, true);',
@@ -201,7 +225,9 @@ export const MAPPER_HTML = [
   '    numberColumn: document.getElementById("numberSelect").value,',
   '    keyColumn: document.getElementById("keySelect").value,',
   '    displayColumns: checkedValues(document.getElementById("displayChecks")),',
-  '    printColumns: checkedValues(document.getElementById("printChecks"))',
+  '    printColumns: checkedValues(document.getElementById("printChecks")),',
+  // 券面デザイン（P3・2026-12-27）: 空文字＝未設定（RUNNER 既定）。サーバー側で正規化。
+  '    printDesign: document.getElementById("designSelect").value',
   '  };',
   '  runBusy(document.getElementById("save"), function () {',
   '    return api("/api/mapping?event=" + encodeURIComponent(currentEvent), "POST", { mapping: m }).then(function (res) {',

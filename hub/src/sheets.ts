@@ -255,6 +255,9 @@ export interface LedgerMapping {
   displayColumns: string[];
   /** 券面に印刷する列名 */
   printColumns: string[];
+  /** 印刷する券面デザインの id（設定タブ print_design・P3 2026-12-27）。
+   *  未設定＝RUNNER 既定のデザインを使う（HUB は job に design を同梱しない） */
+  printDesign?: string;
 }
 
 const MAPPING_SHEET = "設定";
@@ -323,6 +326,8 @@ export async function readMapping(
         keyColumn: kv.key_column || kv.number_column,
         displayColumns: splitList(kv.display_columns ?? ""),
         printColumns: splitList(kv.print_columns ?? ""),
+        // 券面デザイン選択（P3・2026-12-27）: 空・未設定は undefined（RUNNER 既定）
+        printDesign: kv.print_design?.trim() || undefined,
       };
   mappingCache.set(spreadsheetId, { mapping, expiresAt: Date.now() + MAPPING_CACHE_MS });
   return mapping;
@@ -335,13 +340,15 @@ export async function writeMapping(
   m: LedgerMapping,
 ): Promise<void> {
   await ensureSheet(sa, spreadsheetId, MAPPING_SHEET);
-  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B6`, [
+  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B7`, [
     ["key", "value"],
     ["sheet_name", m.sheetName],
     ["number_column", m.numberColumn],
     ["key_column", m.keyColumn || m.numberColumn],
     ["display_columns", m.displayColumns.join(",")],
     ["print_columns", m.printColumns.join(",")],
+    // 券面デザイン選択（P3・2026-12-27）: 未設定なら空欄（RUNNER 既定）
+    ["print_design", m.printDesign ?? ""],
   ]);
   // 書き込んだらキャッシュは無効化（同一 isolate 内の次の read で最新を読む）
   mappingCache.delete(spreadsheetId);

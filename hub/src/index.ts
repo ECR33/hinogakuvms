@@ -227,6 +227,28 @@ async function resolveEventTitle(
   return hit?.title ?? "";
 }
 
+// 券面デザインの解決（P3・2026-12-27）: mapping の printDesign（id）を designs タブから
+// 読む（readDesigns の cache 経由）。未設定・非発見・読取失敗は undefined ＝ RUNNER 既定
+// のデザインを使う（欠損で印刷全体を落とさない・§4.2 の方針）。
+async function resolveTicketDesign(
+  env: Env,
+  sa: ServiceAccount,
+  designId?: string,
+): Promise<TicketDesign | undefined> {
+  if (!designId) return undefined;
+  const sheetId = env.CATALOG_SPREADSHEET_ID ?? env.SPREADSHEET_ID;
+  if (!sheetId) return undefined;
+  try {
+    const designs = await readDesigns(sa, sheetId);
+    const hit = designs.find((d) => d.id === designId);
+    if (!hit) console.log(`design not found: ${designId} (RUNNER 既定にフォールバック)`);
+    return hit;
+  } catch (err) {
+    console.log(`designs read failed: ${String(err)} (RUNNER 既定にフォールバック)`);
+    return undefined;
+  }
+}
+
 async function handle(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
@@ -487,7 +509,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!m || typeof m.sheetName !== "string" || typeof m.numberColumn !== "string" ||
           m.sheetName.trim() === "" || m.numberColumn.trim() === "") {
         return Response.json(
-          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns? } が必要です" },
+          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns?, printDesign? } が必要です" },
           { status: 400 },
         );
       }
@@ -497,6 +519,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         keyColumn: (typeof m.keyColumn === "string" ? m.keyColumn : m.numberColumn).trim() || m.numberColumn.trim(),
         displayColumns: Array.isArray(m.displayColumns) ? m.displayColumns.map((x) => String(x).trim()).filter(Boolean) : [],
         printColumns: Array.isArray(m.printColumns) ? m.printColumns.map((x) => String(x).trim()).filter(Boolean) : [],
+        // 券面デザイン選択（P3・2026-12-27）: 空文字は未設定（RUNNER 既定）として正規化
+        printDesign: typeof m.printDesign === "string" && m.printDesign.trim() !== "" ? m.printDesign.trim() : undefined,
       };
       try {
         await writeMapping(sa, target.spreadsheetId, normalized);
@@ -708,6 +732,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       // イベント名（catalog title）をシステム項目として解決（券面のイベント由来固定表示用・2026-12-27）
       const eventTitle = await resolveEventTitle(env, sa, eventId);
+      // 券面デザイン（P3・2026-12-27）: mapping の printDesign を解決して job に同梱。
+      // 未設定・非発見は undefined のまま（JSON でキー省略＝RUNNER 既定で印刷）。
+      const design = await resolveTicketDesign(env, sa, mapping.printDesign);
       // ④ 印刷キュー投入（券面スナップショットは DO メモリのみ・終了時破棄）
       const enqueueRes = await stub.fetch(
         new Request("https://do.internal/enqueue", {
@@ -716,6 +743,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           body: JSON.stringify({
             // 窓口＝誰が処理したか／到着時刻・印刷時刻＝窓口で処理した時刻／イベント名・コードは catalog 由来のシステム項目
             fields: { ...fields, 窓口: windowNo, 到着時刻: nowIso, 印刷時刻: nowIso, イベント名: eventTitle, イベントコード: eventId },
+            design,
           }),
         }),
       );
@@ -819,13 +847,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
       // イベント名（catalog title）をシステム項目として解決（券面のイベント由来固定表示用・2026-12-27）
       const eventTitle = await resolveEventTitle(env, sa, eventId);
+      // 券面デザイン（P3・2026-12-27）: mapping の printDesign を解決して job に同梱
+      // （未設定・非発見は undefined＝RUNNER 既定。key 省略で RUNNER 側に届かない）。
+      const design = await resolveTicketDesign(env, sa, mapping.printDesign);
       // 印刷キュー投入（DO）
       const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
       const enqueueRes = await stub.fetch(
         new Request("https://do.internal/enqueue", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fields: { ...fields, 窓口: windowNo, 到着時刻: nowIso, 印刷時刻: nowIso, イベント名: eventTitle, イベントコード: eventId } }),
+          body: JSON.stringify({ fields: { ...fields, 窓口: windowNo, 到着時刻: nowIso, 印刷時刻: nowIso, イベント名: eventTitle, イベントコード: eventId }, design }),
         }),
       );
       const enq = (await enqueueRes.json()) as { job?: { id: string; status: string } };
