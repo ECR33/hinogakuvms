@@ -711,3 +711,13 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   （chunk 対応）・nav ミラー注入の各エントリで「ユーザー実クリックで最終確認」と
   残っていた確認項目はここで Resolve。認証引き継ぎの経路（HttpOnly cookie →
   サーバー抽出 → window.__SB_SESSION 注入 → designer setSession）は実環境でも成立。
+- 2026-12-27: **P3 残作業 実装＋本番デプロイ** — イベント毎の券面デザイン選択（§4.3）。
+  mapping（名簿「設定」タブ）に `print_design` 行を追加（sheets.ts 読/書＋MAPPER に
+  ドロップダウン「券面デザイン」）し、checkin/enroll は designId を解決して designs
+  タブのデザイン JSON（readDesigns cache 経由）を print_job へ `design` として同梱。
+  未設定・非発見・読取失敗は RUNNER 既定へフォールバック（欠損で印刷全体を落とさない・§4.2）。
+  検証: hub tsc＋MAPPER inline JS 構文 OK／ローカル dev の読み取りパス回帰なし／
+  本番 /mapper にドロップダウン＋ラベル確認。**deploy: hub Version b981eef1**。
+  本番 API の認証 smoke はローカルトークンで不可（本番 HUB_TOKEN は Cloudflare 側）のため、
+  デザイン選択→保存→設定タブ書き込みはユーザー実クリックで最終確認。印刷物への反映は
+  P4（RUNNER 描画器）実装まで保留（job への同梱は済）。
