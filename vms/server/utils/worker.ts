@@ -1,6 +1,12 @@
 // 心臓部 Worker（hub/）への呼び出し。役員認可（requireOfficer）は呼ぶ前に完了済み。
 // HUB_TOKEN は __env__（Worker の secret）→ process.env（Node dev）の順で読む
 // （hinogakuforms server/utils/sheetsClient.ts の envCandidates と同じ方式）。
+//
+// 注（2026-12-28 UI 統一）: 旧 proxyHub（呼び出し側 Authorization 透過・designer 同一
+// オリジン埋込専用）と hubQuery は、designer が vms ネイティブページ化し全ルートが
+// requireOfficer＋callHub（server token）流儀に統一されたため削除した。h3 v1.x では
+// event.url が deprecated/undefined（workerd で ERR_INVALID_URL）なので、各ルートは
+// getQuery() を直接使うこと（2026-12-27 の教訓）。
 function getEnv(name: string): string | undefined {
   const g = globalThis as { __env__?: Record<string, string> }
   const p = (globalThis as { process?: { env?: Record<string, string> } }).process
@@ -10,39 +16,6 @@ function getEnv(name: string): string | undefined {
 
 export function hubUrl(): string {
   return getEnv('VMS_HUB_URL') ?? 'https://hinogaku-hub.hinogakupta.workers.dev'
-}
-
-/** 受信リクエストのクエリを "?a=b&…" 形式に再構築（無ければ ""）。
- *  h3 v1.x では event.url が deprecated/undefined（workerd で ERR_INVALID_URL になる）ため
- *  getQuery() 経由で組み立てる（designer の ?id= 等の中継用・2026-12-27）。 */
-export function hubQuery(event: H3Event): string {
-  const q = getQuery(event) as Record<string, unknown>
-  const sp = new URLSearchParams()
-  for (const k of Object.keys(q)) {
-    const v = q[k]
-    if (Array.isArray(v)) { for (const x of v) sp.append(k, String(x)) }
-    else if (v !== undefined && v !== null) sp.append(k, String(v))
-  }
-  const s = sp.toString()
-  return s ? "?" + s : ""
-}
-
-/** 呼び出し側の Authorization を**そのまま通して** hub へプロキシ（designer 同一オリジン埋込用・2026-12-27）。
- *  役員JWT／HUB_TOKEN の認可は hub 側が自身で行う（server token は注入しない）。
- *  失敗時は status/body をそのまま返す（designer が hub の error メッセージを表示するため）。 */
-export async function proxyHub(event: H3Event, path: string): Promise<string> {
-  const auth = event.headers.get("authorization") ?? ""
-  const method = event.method
-  const hasBody = method === "POST" || method === "PUT" || method === "PATCH"
-  const res = await fetch(`${hubUrl()}${path}`, {
-    method,
-    headers: { Authorization: auth, "Content-Type": "application/json" },
-    body: hasBody ? await readRawBody(event) : undefined,
-  })
-  const text = await res.text()
-  setResponseStatus(event, res.status)
-  setHeader(event, "Content-Type", "application/json; charset=utf-8")
-  return text
 }
 
 /** hub の JSON API を叩く。path はクエリ込み可。失敗時は hub の error を statusMessage に運ぶ */

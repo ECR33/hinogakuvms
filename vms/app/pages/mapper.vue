@@ -2,6 +2,7 @@
 // MAPPER: catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てる。
 // 保存先は各名簿の「設定」タブ（/api/mapping → hub /api/mapping へプロキシ）。
 // 認証（役員）と membership は middleware が担保。
+// 状態メッセージは共有トースト（2026-12-28 UI 統一・インライン表示はレイアウトを押し永続だった）。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface TicketDesignSummary { id: string; name: string }
@@ -16,10 +17,9 @@ interface Mapping {
 }
 
 const catalogEntries = ref<CatalogEntry[]>([])
-const catalogMsg = ref('')
-const catalogOk = ref(false)
 const loadingList = ref(false)
 const loadingEvent = ref(false)
+const { toast } = useToast()
 
 const selectedEvent = ref('')
 // 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）
@@ -29,8 +29,6 @@ const targetSheetId = computed(
 const headersBySheet = ref<Record<string, string[]>>({})
 const sheets = computed(() => Object.keys(headersBySheet.value))
 const colsOf = (sheet: string) => headersBySheet.value[sheet] ?? []
-const eventMsg = ref('')
-const eventOk = ref(false)
 
 // マッピングフォーム
 const sheetName = ref('')
@@ -41,10 +39,6 @@ const printColumns = ref<string[]>([])
 // 券面デザイン選択（P3・2026-12-27）: id。空文字＝未設定（RUNNER 既定）
 const printDesign = ref('')
 const designs = ref<TicketDesignSummary[]>([])
-// デザイン一覧の取得失敗を画面に出す（黙って握りつぶすと「未設定のみ」に見え、原因調査ができない）
-const designsMsg = ref('')
-const saveMsg = ref('')
-const saveOk = ref(false)
 const saving = ref(false)
 
 function errMsg(e: unknown): string {
@@ -55,41 +49,36 @@ function errMsg(e: unknown): string {
 async function loadCatalog() {
   if (loadingList.value) return
   loadingList.value = true
-  catalogMsg.value = ''
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
     catalogEntries.value = j.entries ?? []
-    catalogOk.value = true
-    catalogMsg.value = catalogEntries.value.length ? `catalog: ${catalogEntries.value.length} 件のイベント` : 'catalog にイベント行がありません'
+    if (catalogEntries.value.length) toast(`catalog: ${catalogEntries.value.length} 件のイベント`, true)
+    else toast('catalog にイベント行がありません', false)
   } catch (e) {
-    catalogOk.value = false
-    catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
+    toast(`catalog 読み込み失敗: ${errMsg(e)}`, false)
   } finally {
     loadingList.value = false
   }
-  // デザイン一覧（P3・2026-12-27）: catalog の成否に関わらず別取得。失敗は画面に出す
+  // デザイン一覧（P3・2026-12-27）: catalog の成否に関わらず別取得。失敗はトーストで明示
   // （黙って握りつぶすと「未設定のみ」に見え、原因の調査ができないため 2026-12-27 に見直した）
-  designsMsg.value = ''
   try {
     const d = await $fetch<{ designs?: TicketDesignSummary[] }>('/api/designs')
     designs.value = d.designs ?? []
   } catch (e) {
-    designsMsg.value = `デザイン一覧の読み込み失敗: ${errMsg(e)}（ドロップダウンは「未設定」のみになります）`
+    toast(`デザイン一覧の読み込み失敗: ${errMsg(e)}（ドロップダウンは「未設定」のみになります）`, false)
   }
 }
 
 async function loadEvent() {
   if (!selectedEvent.value || loadingEvent.value) return
   loadingEvent.value = true
-  eventMsg.value = ''
   // ヘッダー（シート別）
   try {
     const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
     headersBySheet.value = {}
     for (const h of j.headers ?? []) headersBySheet.value[h.sheet] = h.headers ?? []
   } catch (e) {
-    eventOk.value = false
-    eventMsg.value = `ヘッダー取得失敗: ${errMsg(e)}`
+    toast(`ヘッダー取得失敗: ${errMsg(e)}`, false)
     loadingEvent.value = false
     return
   }
@@ -116,8 +105,7 @@ async function loadEvent() {
   const cols = colsOf(sheetName.value)
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
-  eventOk.value = true
-  eventMsg.value = `シート ${sheets.value.length} 件・列読込済${note}`
+  toast(`シート ${sheets.value.length} 件・列読込済${note}`, true)
   loadingEvent.value = false
 }
 
@@ -130,8 +118,6 @@ function onSheetChange() {
 }
 
 async function save() {
-  saveMsg.value = ''
-  saveOk.value = false
   saving.value = true
   try {
     await $fetch<{ ok?: boolean }>('/api/mapping', {
@@ -149,11 +135,9 @@ async function save() {
         },
       },
     })
-    saveOk.value = true
-    saveMsg.value = '保存しました（名簿の「設定」タブ）'
+    toast('保存しました（名簿の「設定」タブ）', true)
   } catch (e) {
-    saveOk.value = false
-    saveMsg.value = `保存失敗: ${errMsg(e)}`
+    toast(`保存失敗: ${errMsg(e)}`, false)
   } finally {
     saving.value = false
   }
@@ -184,8 +168,6 @@ onMounted(loadCatalog)
       <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
         対象名簿シートを開く ↗
       </a>
-      <p v-if="catalogMsg" class="mt-2 text-xs" :class="catalogOk ? 'text-green-700' : 'text-red-700'">{{ catalogMsg }}</p>
-      <p v-if="eventMsg" class="mt-1 text-xs" :class="eventOk ? 'text-green-700' : 'text-red-700'">{{ eventMsg }}</p>
     </div>
 
     <div v-if="selectedEvent && Object.keys(headersBySheet).length" class="card">
@@ -228,12 +210,10 @@ onMounted(loadCatalog)
         <option value="">（未設定 — RUNNER 既定のデザインを使用）</option>
         <option v-for="d in designs" :key="d.id" :value="d.id">{{ d.name || d.id }}（{{ d.id }}）</option>
       </select>
-      <p v-if="designsMsg" class="mt-1 text-xs text-red-700">{{ designsMsg }}</p>
 
       <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">
         <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '設定タブへ保存' }}
       </button>
-      <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
     </div>
   </div>
 </template>

@@ -2,6 +2,7 @@
 // catalog メンテ: 一覧＋行の追加/更新（event_code の upsert）＋行の削除。
 // 認証（役員）と membership は middleware が担保（このページに到達＝hinogaku 会員）。
 // データは /api/catalog（hub /api/ledger/catalog へプロキシ）経由。
+// 状態メッセージは共有トースト（2026-12-28 UI 統一・インライン表示はレイアウトを押し永続だった）。
 interface CatalogEntry {
   eventCode: string
   spreadsheetId: string
@@ -12,12 +13,9 @@ interface CatalogEntry {
 const entries = ref<CatalogEntry[]>([])
 // catalog 帳簿自身の spreadsheet_id（hub が返す catalogSpreadsheetId）
 const catalogSheetId = ref('')
-const listMsg = ref('')
-const listOk = ref(false)
-const saveMsg = ref('')
-const saveOk = ref(false)
 const saving = ref(false)
 const loading = ref(false)
+const { toast } = useToast()
 
 const fCode = ref('')
 const fSheet = ref('')
@@ -52,31 +50,25 @@ function clearForm() {
   fSheet.value = ''
   fTitle.value = ''
   fStatus.value = 'open'
-  saveMsg.value = ''
-  saveOk.value = false
 }
 
 async function loadCatalog() {
   if (loading.value) return
   loading.value = true
-  listMsg.value = ''
   try {
     const j = await $fetch<{ entries?: CatalogEntry[]; note?: string; catalogSpreadsheetId?: string }>('/api/catalog')
     entries.value = j.entries ?? []
     catalogSheetId.value = (j.catalogSpreadsheetId ?? '').trim()
-    listOk.value = true
-    listMsg.value = entries.value.length ? `${entries.value.length} 件のイベント` : (j.note ?? 'catalog に行がありません')
+    if (entries.value.length) toast(`${entries.value.length} 件のイベント`, true)
+    else toast(j.note ?? 'catalog に行がありません', false)
   } catch (e) {
-    listOk.value = false
-    listMsg.value = `一覧取得失敗: ${errMsg(e)}`
+    toast(`一覧取得失敗: ${errMsg(e)}`, false)
   } finally {
     loading.value = false
   }
 }
 
 async function save() {
-  saveMsg.value = ''
-  saveOk.value = false
   saving.value = true
   // URL を貼った場合は ID に正規化して表示欄にも反映（抽出結果を見せながら保存）
   const sheetId = extractSheetId(fSheet.value)
@@ -94,15 +86,13 @@ async function save() {
         },
       },
     )
-    saveOk.value = true
-    saveMsg.value = `保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''} → 一覧を再読込します`
+    toast(`保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''}`, true)
     await loadCatalog()
     fCode.value = ''
     fSheet.value = ''
     fTitle.value = ''
   } catch (e) {
-    saveOk.value = false
-    saveMsg.value = `保存失敗: ${errMsg(e)}`
+    toast(`保存失敗: ${errMsg(e)}`, false)
   } finally {
     saving.value = false
   }
@@ -114,15 +104,11 @@ function editEntry(e: CatalogEntry) {
   fSheet.value = e.spreadsheetId
   fTitle.value = e.title
   fStatus.value = e.status || 'open'
-  saveMsg.value = ''
-  saveOk.value = false
 }
 
 // 行を削除（削除前に確認。成功後に一覧を再読込）
 async function removeEntry(e: CatalogEntry) {
   if (!window.confirm(`catalog の行「${e.eventCode}」を削除しますか？\n（名簿シート自体は削除されません）`)) return
-  saveMsg.value = ''
-  saveOk.value = false
   saving.value = true
   try {
     // eventCode はクエリで送る（DELETE body は Nitro readBody が workerd でクラッシュするため）
@@ -130,12 +116,10 @@ async function removeEntry(e: CatalogEntry) {
       method: 'DELETE',
       query: { eventCode: e.eventCode },
     })
-    saveOk.value = true
-    saveMsg.value = `削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）→ 一覧を再読込します`
+    toast(`削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）`, true)
     await loadCatalog()
   } catch (err) {
-    saveOk.value = false
-    saveMsg.value = `削除失敗: ${errMsg(err)}`
+    toast(`削除失敗: ${errMsg(err)}`, false)
   } finally {
     saving.value = false
   }
@@ -188,7 +172,6 @@ onMounted(loadCatalog)
           </div>
         </div>
       </div>
-      <p v-if="listMsg" class="mt-2 text-xs" :class="listOk ? 'text-green-700' : 'text-red-700'">{{ listMsg }}</p>
       <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
         <span v-if="loading" class="spinner mr-1" aria-hidden="true" />{{ loading ? '読み込み中…' : '再読込' }}
       </button>
@@ -224,7 +207,6 @@ onMounted(loadCatalog)
       <button class="btn-primary mt-2" :disabled="saving" @click="save">
         <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '保存' }}
       </button>
-      <p v-if="saveMsg" class="mt-2 text-xs" :class="saveOk ? 'text-green-700' : 'text-red-700'">{{ saveMsg }}</p>
     </div>
   </div>
 </template>

@@ -11,6 +11,8 @@ const operations = [
   { to: '/catalog', label: 'catalog メンテ（イベント追加・クローズ）' },
   { to: '/mapper', label: 'MAPPER（列割当）' },
   { to: '/enroll', label: 'ENROLL（当日登録）' },
+  // 券面デザイナー（2026-12-28 UI 統一: ナビバーだけでなくトップページにも導線を）
+  { to: '/designer', label: '券面デザイナー（券面デザイン・イベント毎に選択）' },
 ]
 </script>
 

@@ -1,4 +1,10 @@
-// designer の保存（POST /api/designs）を hub へ中継（同一オリジン埋込・2026-12-27）。
-import { proxyHub, hubQuery } from '../utils/worker'
+// デザイン保存（POST /api/designs・body: { design }）を hub へプロキシ。requireOfficer＋callHub。
+// （2026-12-28 UI 統一: designer が vms ネイティブページ化・proxyHub 撤去に伴う変換）
+import { requireOfficer } from '../utils/auth'
+import { callHub } from '../utils/worker'
 
-export default defineEventHandler((event) => proxyHub(event, "/api/designs" + hubQuery(event)))
+export default defineEventHandler(async (event) => {
+  await requireOfficer(event)
+  const body = await readBody(event)
+  return callHub('/api/designs', { method: 'POST', body })
+})

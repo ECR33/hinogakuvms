@@ -24,9 +24,9 @@ async function logout() {
             <NuxtLink to="/catalog" class="nav-link">catalog</NuxtLink>
             <NuxtLink to="/mapper" class="nav-link">MAPPER</NuxtLink>
             <NuxtLink to="/enroll" class="nav-link">ENROLL</NuxtLink>
-            <!-- 券面デザイナー（server middleware が hub HTML を同一オリジンで配信・2026-12-27 ユーザー依頼）。
-                 NuxtLink ではなく <a>: フルページナビで middleware 配信ページへ入る（クライアントルーター経由にしない） -->
-            <a href="/designer" class="nav-link">券面デザイナー</a>
+            <!-- 券面デザイナー: vms ネイティブページ（2026-12-28 UI 統一・旧 hub HTML の
+                 同一オリジン配信＋nav ミラー注入は廃止）→ クライアントサイドナビで他の項目と揃える -->
+            <NuxtLink to="/designer" class="nav-link">券面デザイナー</NuxtLink>
           </nav>
           <span class="max-w-[14rem] truncate sm:max-w-none">{{ user.email }}</span>
           <button class="btn whitespace-nowrap" @click="logout">ログアウト</button>
