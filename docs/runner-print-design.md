@@ -721,3 +721,14 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   本番 API の認証 smoke はローカルトークンで不可（本番 HUB_TOKEN は Cloudflare 側）のため、
   デザイン選択→保存→設定タブ書き込みはユーザー実クリックで最終確認。印刷物への反映は
   P4（RUNNER 描画器）実装まで保留（job への同梱は済）。
+- 2026-12-27: ユーザー報告 — **MAPPER 画面（vms）にデザイン選択ドロップダウンが出ない**
+  （保存は成功し設定シートに print_design 行は作成済・空値）。原因: vms メニューの MAPPER は
+  hub の /mapper とは**独立実装の Nuxt ページ**（vms/app/pages/mapper.vue・保存は
+  /api/mapping プロキシ経由）で、P3 のドロップダウンは hub 側 mapper-ui.ts のみに追加
+  していたため vms 画面に未反映だった。**修正**: vms mapper.vue にも「券面デザイン」
+  ドロップダウンを追加（Mapping.printDesign 型・designs 一覧を /api/designs プロキシから
+  取得・イベント読込で復元・保存で送信・空＝RUNNER 既定）。
+  検証: build OK・.output の server/client 両バンドルにラベルマーカー存在／本番 /mapper
+  未認証 302→/login・root 200。**deploy: vms Version efe4691c**。
+  教訓: **hub の *-ui.ts 改修は vms の独立ページには反映されない**。両画面が対象の機能は
+  両側の実装＋デプロイが必要（vms は callHub が body を透過するため API 側は変更不要）。

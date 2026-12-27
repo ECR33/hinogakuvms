@@ -4,12 +4,15 @@
 // 認証（役員）と membership は middleware が担保。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
+interface TicketDesignSummary { id: string; name: string }
 interface Mapping {
   sheetName: string
   numberColumn: string
   keyColumn: string
   displayColumns: string[]
   printColumns: string[]
+  /** 券面デザインの id（設定タブ print_design・P3 2026-12-27）。空＝RUNNER 既定 */
+  printDesign?: string
 }
 
 const catalogEntries = ref<CatalogEntry[]>([])
@@ -35,6 +38,9 @@ const numberColumn = ref('')
 const keyColumn = ref('')
 const displayColumns = ref<string[]>([])
 const printColumns = ref<string[]>([])
+// 券面デザイン選択（P3・2026-12-27）: id。空文字＝未設定（RUNNER 既定）
+const printDesign = ref('')
+const designs = ref<TicketDesignSummary[]>([])
 const saveMsg = ref('')
 const saveOk = ref(false)
 const saving = ref(false)
@@ -58,6 +64,13 @@ async function loadCatalog() {
     catalogMsg.value = `catalog 読み込み失敗: ${errMsg(e)}`
   } finally {
     loadingList.value = false
+  }
+  // デザイン一覧（P3・2026-12-27）: catalog の成否に関わらず別取得（失敗時は空リストのまま）
+  try {
+    const d = await $fetch<{ designs?: TicketDesignSummary[] }>('/api/designs')
+    designs.value = d.designs ?? []
+  } catch {
+    /* 取得失敗は空リストのまま（ドロップダウンは「未設定」のみ） */
   }
 }
 
@@ -88,6 +101,8 @@ async function loadEvent() {
       if (cols.includes(mp.keyColumn)) keyColumn.value = mp.keyColumn
       displayColumns.value = (mp.displayColumns ?? []).filter((c) => cols.includes(c))
       printColumns.value = (mp.printColumns ?? []).filter((c) => cols.includes(c))
+      // 券面デザインの選択を復元（P3・2026-12-27。未設定は空＝「未設定」が選択态）
+      printDesign.value = mp.printDesign ?? ''
       note = '（既存設定を読み込みました）'
     }
   } catch {
@@ -125,6 +140,8 @@ async function save() {
           keyColumn: keyColumn.value || numberColumn.value,
           displayColumns: displayColumns.value,
           printColumns: printColumns.value,
+          // 券面デザイン（P3・2026-12-27）: 空＝未設定（RUNNER 既定）。hub 側で正規化
+          printDesign: printDesign.value,
         },
       },
     })
@@ -200,6 +217,13 @@ onMounted(loadCatalog)
           <span>{{ c }}</span>
         </label>
       </div>
+
+      <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
+      <label class="field-label mt-3">券面デザイン（イベントごとに選択・DESIGNER で作成済み）</label>
+      <select v-model="printDesign" class="field-input">
+        <option value="">（未設定 — RUNNER 既定のデザインを使用）</option>
+        <option v-for="d in designs" :key="d.id" :value="d.id">{{ d.name || d.id }}（{{ d.id }}）</option>
+      </select>
 
       <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">
         <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '設定タブへ保存' }}
