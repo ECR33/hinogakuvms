@@ -5,7 +5,8 @@
   "type": "module",
   "description": "受付PCの印刷プログラム（HUB SSE 受信 → 直列印刷 → ステータス報告）",
   "scripts": {
-    "start": "node src/runner.mjs"
+    "start": "node src/runner.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -277,8 +277,12 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
    **システム項目の配线: ✅ 完了（2026-12-26）** — 窓口・到着時刻・**印刷時刻**を
    HUB が supply 済み。**印刷時刻＝窓口で処理した時刻**（ユーザー指定・RUNNER
    stamp 不要。checkin/enroll の enqueue で `nowIso` を log と共有し fields に同梱）。
-4. **P4 RUNNER 描画器**: デザイン JSON＋fields → プリンタ命令列の描画（mock 出力で検証・
-   mm→printer 単位換算）。印刷時刻は HUB 供給済みのため stamp 処理は不要。
+4. **P4 RUNNER 描画器**: ✅ **2026-12-27 実装・テスト 11/11・mock 検証済** — renderer.mjs
+   （デザイン JSON＋fields → LabelJob 命令列・DESIGNER プレビュー セマンティクス ミラー・
+   DEFAULT_DESIGN フォールバック・ellipsis 切り詰め・graphics・portrait/landscape）＋
+   バックエンド接口 print(label) 化＋runner.mjs 接続（test/reprint 含む）。
+   mm→printer 単位換算（dpi）と実 PDL への写像は P5 実機校正に残（命令列はデザイン mm 空間・
+   テープ軸写像規則は orientation が保持）。印刷時刻は HUB 供給済みのため stamp 処理は不要。
 5. **P5 実機 transport**: Brother ラベル命令列の確定＋TCP 9100 送信＋**サブネット自動検出**（実機で printed 確認・dpi 校正）
 6. **P6 配布かたまり**: GitHub Actions matrix で Win/Linux の SEA 実行ファイルを release 化（失敗時は A 方式に切替）
 7. **P7 end-to-end**: M5 残作業の印刷 end-to-end 確認 → M7 リハーサルへ接続
@@ -747,3 +751,20 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   デザイン選択ができたことを確認**（前エントリの proxyHub 二重モード化修正・Version acadeb99 で解消）。
   以上で P3（イベント毎の券面デザイン選択＋配送）は実装・デプロイ・実環境確認まで完了。
   残りは P4（RUNNER 描画器: デザイン JSON＋fields → プリンタ命令列）以降。
+- 2026-12-27: **P4 RUNNER 描画器 実装**（runner/src/renderer.mjs・純JS・OS非依存・§2 レイヤ②）。
+  デザイン JSON＋fields → LabelJob（命令列＋券面寸法）。幾何は DESIGNER プレビューのミラー
+  （fontSizeMm／rowHeightMm＝fs*1.5+1／applyFormat＝日時風のみ／wMode＝fit・mm・roll／align／
+  graphics＝line・box 既定厚 0.4mm／extents＋MARGIN_MM=2）。未知 field は空欄・幅超過は
+  ellipsis 切り詰め（§4.2: 用紙長さはデザイン側で凍結）。命令列はデザイン mm 空間のまま出力し、
+  テープ軸写像規則（portrait: x=テープ幅・y=送紙／landscape: x=送紙・y=テープ幅）を
+  orientation が保持 → mm→printer 単位換算と Brother PDL への写像は P5 実機校正に委ねる。
+  printDesign 未設定＝**DEFAULT_DESIGN**（RUNNER 既定・§4.2 の例に倣い: よみがな large+bold／
+  カテゴリ／受付番号（prefix 受付）／到着時刻 hh:mm）。renderLabel は design 非供給時も
+  既定へフォールバック（呼び出し側の ?? と二重にならない）。
+  バックエンド接口 print(fields)→**print(label)**（LabelJob）化・mock は命令列要約＋
+  **ASCII 概観**（1 マス≈2mm・表示幅 CJK=2 で整列）を出力して検証（§7 P4「mock 出力で検証」）。
+  runner.mjs 接続（processQueue・/test・/reprint・enqueue ログにデザイン名）。
+  検証: **npm test 11/11 pass**（幾何・format・切り詰め・graphics・landscape・flow 縦積み・
+  DEFAULT・ASCII）＋mock 実測（既定 62×50mm cut あり／枠線デザインで角丸 box＋区切り線描画）。
+  既知の注意点: Node 22.22.1 では `node --test test/`（ディレクトリ形式）が MODULE_NOT_FOUND →
+  npm test は glob 形式（`node --test test/*.test.mjs`）。

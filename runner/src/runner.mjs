@@ -5,6 +5,8 @@
  *  - HUB の EventRoom へ SSE 接続し print_job を受信（主経路）
  *  - 同時に /queue をポーリング（SSE 切断時の取りこぼし回復・従経路）
  *  - 受信ジョブを直列キーティング（プリンタ1台前提・1枚ずつ）
+ *  - P4: job のデザイン（＋fields）を共通レンダラー（renderer.mjs）で命令列化して印刷
+ *    （print_design 未設定の job は RUNNER 既定デザイン DEFAULT_DESIGN で描画）
  *  - 印刷結果を /status へ報告（printed / failed）
  *  - ローカル管理画面（キュー表示・リプリント・テスト印刷）
  *
@@ -18,6 +20,7 @@
 
 import http from "node:http";
 import { loadBackend } from "./printers/index.mjs";
+import { renderLabel, DEFAULT_DESIGN } from "./renderer.mjs";
 
 // ---- 設定（環境変数） ----
 const HUB_URL = process.env.HUB_URL ?? "https://hinogaku-hub.hinogakupta.workers.dev";
@@ -50,7 +53,8 @@ function enqueueJob(job) {
   registry.set(job.id, job);
   queue.push(job);
   const label = job.fields?.["よみがな"] ?? job.fields?.["受付番号"] ?? job.id;
-  console.log(`[enqueue] ${job.id}  ${label}`);
+  const designName = job.design?.name ?? "RUNNER 既定";
+  console.log(`[enqueue] ${job.id}  ${label}  design=${designName}`);
   void processQueue();
 }
 
@@ -61,11 +65,14 @@ async function processQueue() {
   while (queue.length > 0) {
     const job = queue.shift();
     try {
-      await backend.print(job.fields);
+      // P4: デザイン（job 同梱・無ければ RUNNER 既定）＋fields → 命令列（共通レンダラー）
+      //     → backend へ（transport のみ・§2 レイヤ②③の分離）
+      const label = renderLabel(job.design ?? DEFAULT_DESIGN, job.fields ?? {});
+      await backend.print(label);
       job.status = "printed";
       printedCount++;
       await reportStatus(job.id, "printed");
-      console.log(`[printed] ${job.id}`);
+      console.log(`[printed] ${job.id}  design=${label.designName}`);
     } catch (err) {
       job.status = "failed";
       failedCount++;
@@ -211,9 +218,10 @@ const admin = http.createServer(async (req, res) => {
     return;
   }
   if (url.pathname === "/test" && req.method === "POST") {
-    const job = { id: `test-${Date.now()}`, fields: { よみがな: "テスト印刷", カテゴリ: "地域", 窓口: "TEST" }, status: "printed", createdAt: Date.now() };
+    const job = { id: `test-${Date.now()}`, fields: { よみがな: "テスト印刷", カテゴリ: "地域", 受付番号: "001", 窓口: "TEST", 到着時刻: new Date().toISOString() }, design: null, status: "printed", createdAt: Date.now() };
     try {
-      await backend.print(job.fields);
+      const label = renderLabel(job.design ?? DEFAULT_DESIGN, job.fields);
+      await backend.print(label);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true }));
     } catch (err) {
@@ -233,7 +241,8 @@ const admin = http.createServer(async (req, res) => {
       return;
     }
     try {
-      await backend.print(job.fields);
+      const label = renderLabel(job.design ?? DEFAULT_DESIGN, job.fields ?? {});
+      await backend.print(label);
       job.status = "printed";
       printedCount++;
       await reportStatus(job.id, "printed");
