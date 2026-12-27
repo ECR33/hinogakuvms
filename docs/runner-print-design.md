@@ -768,3 +768,20 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   DEFAULT・ASCII）＋mock 実測（既定 62×50mm cut あり／枠線デザインで角丸 box＋区切り線描画）。
   既知の注意点: Node 22.22.1 では `node --test test/`（ディレクトリ形式）が MODULE_NOT_FOUND →
   npm test は glob 形式（`node --test test/*.test.mjs`）。
+- 2026-12-28: **hub/vms UI 統一リファクタリング完了**（ユーザー不在・実機なし・本番直接デプロイ可・
+  hub UI ページは凍結温存の方針で実施）。hub から UI 配信最后一个（券面デザイナー）を vms ネイティブ
+  へ移し、vms を唯一の UI ホストに・hub を API 専用に complete。
+  ① 基盤（commit 2f23ee9）: 共有トースト（useToast・hub と同じ視覚言語・自動消去 success 4s/error 7s）で
+     状態メッセージを統一し、インライン saveMsg の「永続＋レイアウト押し下げ」問題を解消。hub プロキシ
+     全ルートを requireOfficer＋callHub（server token）単一パターンへ統一し、designer 同一オリジン埋込用の
+     proxyHub レガシー（designer.ts middleware の HTML/nav/セッション注入・ledger/catalog プロキシ）を撤去。
+     ナビ＋トップページを vms 統一（デザイナー導線を nav・index 両方へ）。
+  ② デザイナー移植（commit b06df1b・vms/app/pages/designer.vue・1290 行・自己完結）: hub designer-ui.ts
+     全機能ミラー（キャンバス プレビュー・drag 配置・重なり透過選択・undo/redo・サイズ折叠＋sizeBtnRow 規約・
+     グラフィック・テスト印刷・orientation・幾何ヘルパー）。認証は auth.global.ts 担保（ページ内認証 UI 不在・
+     __SB_SESSION 注入不要）。vms build クリーン・tsc exit 0。
+     **deploy: vms Version fcee33c4**（vms.hinogakuenpta.org custom domain → vms worker・hub は workers.dev の
+     API のまま＝Cloudflare routing は vms 向きを維持）。
+  検証: 未認証 /designer は 302→/login・/ は 200（auth ゲート正常）。キャンバスの drag/重なり/undo/テスト印刷は
+     認証付きブラウザでの実クリック検証が必要（local 不可・ユーザー復帰後に最終確認）。hub/src/designer-ui.ts は
+     フォールバックとして温存（vms ネイティブが主経路になったため、安定稼働後に削除を別途検討）。
