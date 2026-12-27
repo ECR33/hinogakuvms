@@ -706,3 +706,8 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   以降はサーバ exchange＋クリーンリダイレクトの既存経路）。
   検証: 本番 hop1 `/?code=…`→302 callback／hop2 callback→302 /login?error=auth-failed（最終 URL に code なし）／
   通常 / は 200 影響なし。実コード時は exchange 成功→クリーン /。deploy: vms 39abb7f0。
+- 2026-12-27: ユーザー実クリックによる最終確認 — **「vms ログイン→designer 認証引き継ぎ」と
+  「nav 表示」が両方とも動作することを確認**。同一オリジン配信＋セッション注入 v3
+  （chunk 対応）・nav ミラー注入の各エントリで「ユーザー実クリックで最終確認」と
+  残っていた確認項目はここで Resolve。認証引き継ぎの経路（HttpOnly cookie →
+  サーバー抽出 → window.__SB_SESSION 注入 → designer setSession）は実環境でも成立。
