@@ -794,3 +794,15 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   （コンソールから直接そのイベントの操作画面へ）。commit daf99b8（A+B）＋3af7dc8（C）。
   **deploy: vms Version 50be3220**。検証: build クリーン・本番 / 200・/designer 未認証 302→/login。
   コンソール描画・?event= 事前選択は認証付きブラウザでの実クリック確認が必要（local 認証不可・ユーザー確認待ち）。
+- 2026-12-28/29: **受付画面（ENROLL 进化）完了**。ユーザー要件「ENROLL 拡張: 既存者を探して印刷＋
+  新規登録＋探し方の工夫＋スマホ入力への配慮＋選択肢のバランス」を実装。**2 タブの受付コンソール**に:
+  - **探して印刷**: 受付番号・氏名・所属で既存参加者を特定し印刷。typeahead 検索（debounce 300ms・打つ負担
+    最小）＋カテゴリ絞り込みチップ（MAPPER「絞り込み列」filterColumns の distinct 値・多すぎ対策）＋
+    印刷済みバッジ（DO 冪等キャッシュ #seen）＋結果はタップで印刷（checkin: 番号照合→二重防止→受付ログ→印刷キュー）。
+  - **新規登録**: 既存 ENROLL フロー（動的管理フォーム→自動採番→名簿行追加→印刷キュー）を保全。
+  hub: mapping に filterColumns＋`/api/event/:id/categories`（絞り込み候補）＋`/api/event/:id/printed`
+  （印刷済み番号・DO /seen-list 追加）＋search 強化（表示列に番号/キー/絞り込み列を追加）＋enroll の claim 追加。
+  vms: プロキシ4本（search/checkin/categories/printed・requireOfficer+callHub）＋MAPPER「絞り込み列」UI＋
+  nav/トップの ENROLL→「受付」。commit 046b2c0。**deploy: hub Version ddac034e・vms Version ab657734**。
+  検証: hub tsc クリーン・vms build クリーン・本番 / 200・/enroll 未認証 302→/login。
+  受付画面の検索・印刷・カテゴリチップ・印刷済みバッジは認証付きブラウザでの実クリック確認が必要（local 認証不可・ユーザー確認待ち）。
