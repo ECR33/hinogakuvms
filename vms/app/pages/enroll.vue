@@ -205,11 +205,13 @@ async function doPrint(m: SearchMatch) {
   }
 }
 
-// イベント選択時にカテゴリチップ＋印刷済みバッジを取り直す（「探して印刷」タブ用）
+// イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
+// （旧 ENROLL は手動の「読み込み」ボタンだったが、受付ではイベント確定が前提のため自動化・2026-12-29）
 watch(selectedEvent, (ev) => {
   if (ev) {
     loadCategories()
     loadPrinted()
+    loadEvent() // 新規登録フォームも自動読み込み（タブを切り替えた時点で既に対応れている）
     searchQuery.value = ''
     searchResults.value = []
     searchError.value = ''
@@ -217,18 +219,15 @@ watch(selectedEvent, (ev) => {
 })
 
 const route = useRoute()
-// ?event=<code> でイベント事前選択（?tab=new なら新規登録タブ＋フォーム読込・2026-12-28）。
+// ?event=<code> でイベント事前選択。watch(selectedEvent) が発火し
+// フォーム・カテゴリチップ・印刷済みバッジを自動読み込む（?tab=new なら新規登録タブも選択）。
 onMounted(async () => {
   await loadCatalog()
   const qe = route.query.event
   const qt = route.query.tab
   if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
     selectedEvent.value = String(qe)
-    if (qt === 'new') {
-      activeTab.value = 'new'
-      await loadEvent()
-    }
-    // 探して印刷タブ: watch(selectedEvent) が発火し categories/printed を読む
+    if (qt === 'new') activeTab.value = 'new'
   }
 })
 </script>
@@ -341,13 +340,12 @@ onMounted(async () => {
       <p v-else class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
     </div>
 
-    <!-- タブ2: 新規登録（既存 ENROLL フロー） -->
+    <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29） -->
     <div v-if="activeTab === 'new'" class="card">
-      <button class="btn" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
-        <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}
-      </button>
-
-      <div v-if="currentHeaders.length" class="mt-3">
+      <p v-if="loadingForm" class="mb-2 text-xs text-gray-500">
+        <span class="spinner mr-1" aria-hidden="true" />フォームを読み込み中…
+      </p>
+      <div v-else-if="currentHeaders.length">
         <div v-for="h in currentHeaders" :key="h" class="mb-3">
           <label class="field-label">{{ h }}<span v-if="h === numberColumn">（自動採番）</span></label>
           <input v-if="h === numberColumn" class="field-input bg-blue-50 text-gray-500" value="（自動採番）" disabled />
@@ -357,9 +355,14 @@ onMounted(async () => {
           <span v-if="submitting" class="spinner mr-1" aria-hidden="true" />{{ submitting ? '登録処理中…' : '登録して印刷へ' }}
         </button>
       </div>
-      <p v-else class="mt-2 text-xs text-gray-500">
-        イベントを選んでフォームを読み込むと、名簿の列に基づく入力欄が出ます（窓口は上の共通セクション）。
-      </p>
+      <div v-else>
+        <p class="mb-2 text-xs text-gray-500">
+          {{ selectedEvent
+            ? 'フォームを読み込めませんでした。再読み込みできます。'
+            : '上のイベントを選ぶとフォームが自動で読み込まれます（名簿の列に基づく入力欄が出ます・窓口は上の共通セクション）。' }}
+        </p>
+        <button v-if="selectedEvent" class="btn" @click="loadEvent">再読み込み</button>
+      </div>
     </div>
   </div>
 </template>
