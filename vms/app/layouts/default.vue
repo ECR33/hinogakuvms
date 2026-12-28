@@ -19,14 +19,20 @@ async function logout() {
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <NuxtLink to="/" class="whitespace-nowrap text-sm font-semibold text-gray-800">Hinogaku VMS</NuxtLink>
         <div v-if="user" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
-          <nav class="flex flex-wrap items-center gap-x-3">
+          <nav class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <NuxtLink to="/" class="nav-link">ホーム</NuxtLink>
-            <NuxtLink to="/catalog" class="nav-link">catalog</NuxtLink>
-            <NuxtLink to="/mapper" class="nav-link">MAPPER</NuxtLink>
-            <NuxtLink to="/enroll" class="nav-link">ENROLL</NuxtLink>
-            <!-- 券面デザイナー: vms ネイティブページ（2026-12-28 UI 統一・旧 hub HTML の
-                 同一オリジン配信＋nav ミラー注入は廃止）→ クライアントサイドナビで他の項目と揃える -->
-            <NuxtLink to="/designer" class="nav-link">券面デザイナー</NuxtLink>
+            <!-- 「準備／当日」でグループ化（2026-12-28 メニュー整理）:
+                 準備＝イベント作成・列割当・券面デザイン ／ 当日＝当日登録 -->
+            <span class="nav-group-label">準備</span>
+            <span class="flex items-center gap-x-2">
+              <NuxtLink to="/catalog" class="nav-link">catalog</NuxtLink>
+              <NuxtLink to="/mapper" class="nav-link">MAPPER</NuxtLink>
+              <NuxtLink to="/designer" class="nav-link">券面デザイナー</NuxtLink>
+            </span>
+            <span class="nav-group-label">当日</span>
+            <span class="flex items-center gap-x-2">
+              <NuxtLink to="/enroll" class="nav-link">ENROLL</NuxtLink>
+            </span>
           </nav>
           <span class="max-w-[14rem] truncate sm:max-w-none">{{ user.email }}</span>
           <button class="btn whitespace-nowrap" @click="logout">ログアウト</button>

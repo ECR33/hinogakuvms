@@ -24,6 +24,10 @@
   .nav-link.nuxt-link-exact-active {
     @apply font-semibold text-indigo-600 underline;
   }
+  /* ナビのグループラベル（2026-12-28 メニュー整理）:「準備」「当日」の小さな muted ラベル */
+  .nav-group-label {
+    @apply text-[10px] font-medium text-gray-400;
+  }
 }
 
 /* 処理中スピナー（ボタン等の処理中表示） */
