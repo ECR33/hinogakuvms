@@ -1,12 +1,60 @@
 <script setup lang="ts">
-// ランディング（公開）。ログイン済みなら「準備／当日」の2セクション、未ログインならログインボタン。
-// 会員判定（hinogaku tenant）は middleware が各操作ページで担保する（ここではない）。
-// 2026-12-28 メニュー整理: イベント前の準備と当日オペレーションを分離してわかりやすく。
+// ランディング（公開）。ログイン済みなら「イベント毎コンソール（準備ステダッシュ）＋当日」、
+// 未ログインならログインボタンを出す。会員判定は middleware が各操作ページで担保（ここではない）。
+// 2026-12-28 メニュー整理 C: イベント単位の準備ステダッシュ（マッピング/デザイン ✓✗）を
+// catalog×mapping から組み立て、イベント別リンク（?event= 事前選択）で「設定へ／当日へ」をつなぐ。
+interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string; status: string }
+interface EventStatus { eventCode: string; title: string; mappingOk: boolean; designOk: boolean }
+
 const user = useSupabaseUser()
 const { busy, login } = useGoogleLogin()
 
 const email = computed(() => user.value?.email ?? '')
 const loggedIn = computed(() => !!user.value)
+
+const loadingConsole = ref(false)
+const consoleError = ref('')
+const eventStatuses = ref<EventStatus[]>([])
+
+function errMsg(e: unknown): string {
+  const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
+  return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
+}
+
+// イベント毎の準備ステダッシュ: open イベント × mapping（設定済みか・printDesign 選択済みか）
+async function loadConsole() {
+  if (!loggedIn.value || loadingConsole.value) return
+  loadingConsole.value = true
+  consoleError.value = ''
+  try {
+    const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
+    const open = (j.entries ?? []).filter((e) => e.status === 'open' || !e.status)
+    eventStatuses.value = await Promise.all(
+      open.map(async (e) => {
+        try {
+          const m = await $fetch<{ mapping?: { printDesign?: string } | null }>('/api/mapping', { query: { event: e.eventCode } })
+          const mp = m.mapping
+          return { eventCode: e.eventCode, title: e.title ?? '', mappingOk: !!mp, designOk: !!(mp?.printDesign) }
+        } catch {
+          // mapping 未設定（404/400 等）は「未設定」として表示（console 全体は落とさない）
+          return { eventCode: e.eventCode, title: e.title ?? '', mappingOk: false, designOk: false }
+        }
+      }),
+    )
+  } catch (e) {
+    consoleError.value = `準備ステダッシュの読み込みに失敗しました: ${errMsg(e)}`
+  } finally {
+    loadingConsole.value = false
+  }
+}
+
+onMounted(() => {
+  if (loggedIn.value) loadConsole()
+})
+// 後からログイン（セッション復元）した場合も console を取り直す
+watch(loggedIn, (v) => {
+  if (v) loadConsole()
+})
 </script>
 
 <template>
@@ -29,18 +77,54 @@ const loggedIn = computed(() => !!user.value)
         <NuxtLink to="/login" class="ml-2 text-xs text-gray-500 underline">（再ログイン）</NuxtLink>
       </p>
 
-      <!-- イベントの準備（イベント前）: イベント作成・列割当・券面デザイン -->
+      <!-- イベント毎コンソール（C・2026-12-28）: 準備ステダッシュ＋イベント別リンク -->
       <div class="card mb-4">
-        <h2 class="mb-1 text-sm font-semibold text-gray-800">イベントの準備</h2>
-        <p class="mb-3 text-xs text-gray-500">イベント前に行う設定。イベントの作成・名簿の列割当・券面デザイン。</p>
-        <div class="flex flex-col gap-2">
-          <NuxtLink to="/catalog" class="btn text-left">catalog メンテ（イベント追加・クローズ）</NuxtLink>
-          <NuxtLink to="/mapper" class="btn text-left">MAPPER（列割当）</NuxtLink>
-          <NuxtLink to="/designer" class="btn text-left">券面デザイナー（券面デザイン・イベント毎に選択）</NuxtLink>
+        <h2 class="mb-1 text-sm font-semibold text-gray-800">イベントの準備 — 設定ステダッシュ</h2>
+        <p class="mb-3 text-xs text-gray-500">open なイベント毎の準備状況。✗ は未設定です（MAPPER へ設定してください）。</p>
+
+        <p v-if="loadingConsole" class="mb-2 text-xs text-gray-500">
+          <span class="spinner mr-1" aria-hidden="true" />準備状況を確認しています…
+        </p>
+        <p v-else-if="consoleError" class="mb-2 text-xs text-red-700">
+          {{ consoleError }}
+          <button class="btn ml-2 py-1 px-2 text-[11px]" @click="loadConsole">再試行</button>
+        </p>
+
+        <div v-for="ev in eventStatuses" :key="ev.eventCode" class="mb-2 rounded border border-gray-200 p-2">
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span class="text-xs font-semibold text-gray-800">
+              {{ ev.eventCode }}<span v-if="ev.title" class="ml-1 font-normal text-gray-500">— {{ ev.title }}</span>
+            </span>
+            <span class="flex items-center gap-1">
+              <span
+                class="rounded px-1.5 py-0.5 text-[10px]"
+                :class="ev.mappingOk ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'"
+              >{{ ev.mappingOk ? 'マッピング ✓' : 'マッピング未設定 ✗' }}</span>
+              <span
+                class="rounded px-1.5 py-0.5 text-[10px]"
+                :class="ev.designOk ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
+              >{{ ev.designOk ? 'デザイン ✓' : 'デザイン未選択' }}</span>
+            </span>
+          </div>
+          <div class="mt-1 flex flex-wrap gap-1">
+            <NuxtLink :to="`/mapper?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">MAPPER で設定 ↗</NuxtLink>
+            <NuxtLink to="/designer" class="btn py-1 px-2 text-[11px]">デザイナー</NuxtLink>
+            <NuxtLink :to="`/enroll?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">当日登録（ENROLL）</NuxtLink>
+          </div>
+        </div>
+
+        <p v-if="!loadingConsole && !consoleError && !eventStatuses.length" class="mb-2 text-xs text-gray-500">
+          open なイベントがありません。<NuxtLink to="/catalog" class="underline">catalog メンテ</NuxtLink> で追加してください。
+        </p>
+
+        <!-- 全体ツール（イベント非依存） -->
+        <div class="mt-2 flex flex-col gap-2 border-t pt-2">
+          <NuxtLink to="/catalog" class="btn text-left text-[11px]">catalog メンテ（イベント追加・クローズ）</NuxtLink>
+          <NuxtLink to="/designer" class="btn text-left text-[11px]">券面デザイナー（券面デザインを作成）</NuxtLink>
         </div>
       </div>
 
-      <!-- 当日のオペレーション: 当日登録と受付進行 -->
+      <!-- 当日のオペレーション -->
       <div class="card">
         <h2 class="mb-1 text-sm font-semibold text-gray-800">当日のオペレーション</h2>
         <p class="mb-3 text-xs text-gray-500">

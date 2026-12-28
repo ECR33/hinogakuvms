@@ -108,7 +108,16 @@ async function submit() {
   }
 }
 
-onMounted(loadCatalog)
+const route = useRoute()
+// ?event=<code> でそのイベントを事前選択＋フォーム自動読込（2026-12-28 メニュー整理 C）。
+onMounted(async () => {
+  await loadCatalog()
+  const qe = route.query.event
+  if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
+    selectedEvent.value = String(qe)
+    await loadEvent()
+  }
+})
 </script>
 
 <template>

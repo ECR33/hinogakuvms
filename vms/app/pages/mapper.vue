@@ -143,7 +143,17 @@ async function save() {
   }
 }
 
-onMounted(loadCatalog)
+const route = useRoute()
+// ?event=<code> でそのイベントを事前選択＋自動読込（2026-12-28 メニュー整理 C・
+// トップページ コンソールのイベント別リンクから直接このイベントの設定へ）。
+onMounted(async () => {
+  await loadCatalog()
+  const qe = route.query.event
+  if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
+    selectedEvent.value = String(qe)
+    await loadEvent()
+  }
+})
 </script>
 
 <template>
