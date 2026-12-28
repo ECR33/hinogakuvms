@@ -1,11 +1,16 @@
 <script setup lang="ts">
-// ENROLL（当日登録）: catalog のイベントを選び、名簿ヘッダーから動的フォームを生成。
-// 窓口を入力して登録 → hub が受付番号自動採番・名簿行追加・印刷キュー投入・受付ログ追記。
-// 番号列は自動採番（入力無効）。認証（役員）と membership は middleware が担保。
-// 状態メッセージは共有トースト（2026-12-28 UI 統一・インライン表示はレイアウトを押し永続だった）。
+// 受付（当日受付コンソール・ENROLL から進化・2026-12-28）: 2 タブ制。
+// - 「探して印刷」: 事前申込済み（または既に受付済み）の参加者を 受付番号・氏名・所属 で
+//   特定して印刷する。番号入力／typeahead 検索／カテゴリチップ（filterColumns）／印刷済み
+//   バッジ付きで、結果はタップして印刷（checkin）。スマホ入力が遅い事情に合わせ、
+//   「打つ」より「タップで選ぶ」を優先し、カテゴリチップで選択肢を絞る（多すぎ対策）。
+// - 「新規登録」: 既存 ENROLL フロー（動的管理フォーム → hub 自動採番 → 名簿行追加 → 印刷キュー）。
+// 認証（役員）と membership は middleware が担保。状態メッセージは共有トースト。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping { numberColumn?: string; sheetName?: string }
+interface SearchMatch { number: string; fields: Record<string, string> }
+interface Categories { columns: string[]; values: Record<string, string[]> }
 
 const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
@@ -55,11 +60,8 @@ async function loadEvent() {
   } catch {
     /* マッピング未設定でもヘッダーは読む（番号列不明なら hub がエラーを返す） */
   }
-  // ヘッダーから動的フォーム生成。
-  // 対象シートは「マッピングの sheetName」を優先する。旧実装は headers[0]（＝名簿の
-  // 先頭シート）を使っていたが、Google 既定の空「シート1」が先頭だと入力欄が 0 列
-  // になりフォームが出なかった（2026-12-26 tfd2026test で実測）。
-  // mapping 無しの場合はヘッダーが非空の最初のシートにフォールバック。
+  // ヘッダーから動的フォーム生成。対象シートは「マッピングの sheetName」を優先
+  // （Google 既定の空「シート1」が先頭だと入力欄 0 列になる問題への対策・2026-12-26 実測）。
   try {
     const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
     const all = j.headers ?? []
@@ -96,11 +98,10 @@ async function submit() {
     )
     const label = j.fields?.['よみがな'] || j.fields?.['参加者名'] || ''
     toast(`登録完了: 受付番号 ${j.number ?? ''}${label ? `（${label}）` : ''} → 印刷キュー投入${j.job?.id ? ` [job ${j.job.id.slice(0, 8)}]` : ''}`, true)
-    // フォームをクリア（番号列以外・窓口）
+    // フォームをクリア（番号列以外）
     for (const h of currentHeaders.value) {
       if (h !== numberColumn.value) formValues.value[h] = ''
     }
-    windowNo.value = ''
   } catch (e) {
     toast(`登録失敗: ${errMsg(e)}`, false)
   } finally {
@@ -108,25 +109,139 @@ async function submit() {
   }
 }
 
+// ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
+const activeTab = ref<'search' | 'new'>('search')
+const searchQuery = ref('')
+const searchResults = ref<SearchMatch[]>([])
+const searching = ref(false)
+const searchError = ref('')
+const categories = ref<Categories | null>(null)
+const printedNumbers = ref<string[]>([])
+const printing = ref(false)
+
+// typeahead: 入力停止 300ms で検索（打つ負担を最小化）
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(runSearch, 300)
+}
+
+async function runSearch() {
+  if (!selectedEvent.value) {
+    searchResults.value = []
+    searchError.value = ''
+    return
+  }
+  searching.value = true
+  searchError.value = ''
+  try {
+    const j = await $fetch<{ matches?: SearchMatch[] }>('/api/search', {
+      query: { event: selectedEvent.value, q: searchQuery.value },
+    })
+    searchResults.value = j.matches ?? []
+  } catch (e) {
+    searchError.value = errMsg(e)
+    searchResults.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+// カテゴリチップ（mapping filterColumns の distinct 値）。未設定なら null（チップなし）
+async function loadCategories() {
+  if (!selectedEvent.value) {
+    categories.value = null
+    return
+  }
+  try {
+    const j = await $fetch<Categories>('/api/categories', { query: { event: selectedEvent.value } })
+    categories.value = j.columns.length ? j : null
+  } catch {
+    categories.value = null
+  }
+}
+
+// 印刷済み番号（受付画面のバッジ用・DO 冪等キャッシュ）
+async function loadPrinted() {
+  if (!selectedEvent.value) {
+    printedNumbers.value = []
+    return
+  }
+  try {
+    const j = await $fetch<{ numbers?: string[] }>('/api/printed', { query: { event: selectedEvent.value } })
+    printedNumbers.value = j.numbers ?? []
+  } catch {
+    printedNumbers.value = []
+  }
+}
+
+// カテゴリチップ tapped → その値を検索語にして絞る（「選択肢が多すぎる」対策のクイックフィルタ）
+function pickCategory(v: string) {
+  searchQuery.value = v
+  runSearch()
+}
+
+// 結果をタップして印刷（checkin: 番号照合 → 二重防止 → 受付ログ → 印刷キュー）
+async function doPrint(m: SearchMatch) {
+  if (!selectedEvent.value || !m.number) return
+  printing.value = true
+  try {
+    const j = await $fetch<{ status?: string; message?: string; number?: string }>('/api/checkin', {
+      method: 'POST',
+      body: { eventId: selectedEvent.value, number: m.number, window: windowNo.value.trim() },
+    })
+    if (j.status === 'recorded') {
+      if (!printedNumbers.value.includes(m.number)) printedNumbers.value = [...printedNumbers.value, m.number]
+      toast(`印刷キュー投入: 受付番号 ${j.number ?? m.number}${j.message ? `（${j.message}）` : ''}`, true)
+    } else if (j.status === 'done') {
+      toast(`記録済みです: ${j.message ?? '印刷済みです'}`, false)
+    } else {
+      toast(`見つかりません: ${j.message ?? '該当する受付番号がありません'}`, false)
+    }
+  } catch (e) {
+    toast(`印刷失敗: ${errMsg(e)}`, false)
+  } finally {
+    printing.value = false
+  }
+}
+
+// イベント選択時にカテゴリチップ＋印刷済みバッジを取り直す（「探して印刷」タブ用）
+watch(selectedEvent, (ev) => {
+  if (ev) {
+    loadCategories()
+    loadPrinted()
+    searchQuery.value = ''
+    searchResults.value = []
+    searchError.value = ''
+  }
+})
+
 const route = useRoute()
-// ?event=<code> でそのイベントを事前選択＋フォーム自動読込（2026-12-28 メニュー整理 C）。
+// ?event=<code> でイベント事前選択（?tab=new なら新規登録タブ＋フォーム読込・2026-12-28）。
 onMounted(async () => {
   await loadCatalog()
   const qe = route.query.event
+  const qt = route.query.tab
   if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
     selectedEvent.value = String(qe)
-    await loadEvent()
+    if (qt === 'new') {
+      activeTab.value = 'new'
+      await loadEvent()
+    }
+    // 探して印刷タブ: watch(selectedEvent) が発火し categories/printed を読む
   }
 })
 </script>
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <h1 class="mb-1 text-xl font-semibold">ENROLL — 当日登録</h1>
+    <h1 class="mb-1 text-xl font-semibold">受付 — 当日受付コンソール</h1>
     <p class="mb-4 text-xs text-gray-600">
-      事前申込がない参加者をその場で登録します。受付番号は自動採番され、名簿に行を追加して券面を印刷キューに入れます。
+      参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を、
+      <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
     </p>
 
+    <!-- 共通: イベント＋窓口（両タブで使用） -->
     <div class="card mb-4">
       <label class="field-label">イベント（catalog）</label>
       <select v-model="selectedEvent" class="field-input">
@@ -136,27 +251,115 @@ onMounted(async () => {
           {{ e.eventCode }}{{ e.title ? ` — ${e.title}` : '' }}
         </option>
       </select>
-      <button class="btn mt-2" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
-        <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}
-      </button>
-      <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
-        対象名簿シートを開く ↗
-      </a>
+      <div class="mt-2 flex flex-wrap items-end gap-2">
+        <div>
+          <label class="field-label">窓口</label>
+          <input v-model="windowNo" class="field-input w-24" placeholder="例: 1" />
+        </div>
+        <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn">
+          対象名簿シートを開く ↗
+        </a>
+      </div>
     </div>
 
-    <div v-if="currentHeaders.length" class="card">
-      <div v-for="h in currentHeaders" :key="h" class="mb-3">
-        <label class="field-label">{{ h }}<span v-if="h === numberColumn">（自動採番）</span></label>
-        <input v-if="h === numberColumn" class="field-input bg-blue-50 text-gray-500" value="（自動採番）" disabled />
-        <input v-else v-model="formValues[h]" class="field-input" />
+    <!-- タブ切り替え -->
+    <div class="mb-3 flex gap-2">
+      <button class="btn flex-1" :class="activeTab === 'search' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'search'">
+        探して印刷
+      </button>
+      <button class="btn flex-1" :class="activeTab === 'new' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'new'">
+        新規登録
+      </button>
+    </div>
+
+    <!-- タブ1: 探して印刷 -->
+    <div v-if="activeTab === 'search'" class="card">
+      <p class="mb-2 text-xs text-gray-600">
+        受付番号・氏名・所属などを入力すると候補が出ます。<strong>タップで印刷</strong>できます。上のチップで絞れます。
+      </p>
+
+      <!-- カテゴリ絞り込みチップ（mapping filterColumns）。未設定なら非表示 -->
+      <div v-if="categories && categories.columns.length" class="mb-3">
+        <div v-for="col in categories.columns" :key="col" class="mb-1">
+          <span class="text-[10px] text-gray-500">{{ col }} で絞る:</span>
+          <div class="flex flex-wrap gap-1">
+            <button
+              v-for="v in categories.values[col] ?? []"
+              :key="`${col}-${v}`"
+              class="btn py-1 px-2 text-[11px]"
+              @click="pickCategory(v)"
+            >
+              {{ v }}
+            </button>
+          </div>
+        </div>
       </div>
 
-      <label class="field-label">窓口</label>
-      <input v-model="windowNo" class="field-input" placeholder="例: 1" />
+      <!-- 検索ボックス（typeahead） -->
+      <label class="field-label">さがす（受付番号・氏名・所属など）</label>
+      <input
+        v-model="searchQuery"
+        class="field-input"
+        placeholder="例: 042 ／ 山田 ／ 音楽"
+        @input="onSearchInput"
+      />
 
-      <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">
-        <span v-if="submitting" class="spinner mr-1" aria-hidden="true" />{{ submitting ? '登録処理中…' : '登録して印刷へ' }}
+      <p v-if="searching" class="mt-2 text-xs text-gray-500">
+        <span class="spinner mr-1" aria-hidden="true" />検索中…
+      </p>
+      <p v-else-if="searchError" class="mt-2 text-xs text-red-700">検索失敗: {{ searchError }}</p>
+
+      <!-- 検索結果（タップで印刷・印刷済みバッジ） -->
+      <div v-if="searchResults.length" class="mt-2 flex flex-col gap-2">
+        <div v-for="m in searchResults" :key="m.number" class="rounded border border-gray-200 p-2">
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span class="text-xs text-gray-800">
+              <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
+              <span
+                v-for="(v, k) in m.fields"
+                :key="k"
+                class="ml-2 text-gray-600"
+              >{{ k }}: {{ v }}</span>
+            </span>
+            <span class="flex items-center gap-1">
+              <span
+                v-if="printedNumbers.includes(m.number)"
+                class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
+              >印刷済み ✓</span>
+              <button
+                class="btn py-1 px-2 text-[11px]"
+                :disabled="printing || !m.number"
+                @click="doPrint(m)"
+              >印刷</button>
+            </span>
+          </div>
+        </div>
+      </div>
+      <p v-else-if="!searching && !searchError && searchQuery.trim()" class="mt-2 text-xs text-gray-500">
+        該当する参加者が見つかりません。別の言い方（番号・名前の一部・所属）で試してください。
+      </p>
+      <p v-else class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
+    </div>
+
+    <!-- タブ2: 新規登録（既存 ENROLL フロー） -->
+    <div v-if="activeTab === 'new'" class="card">
+      <button class="btn" :disabled="loadingForm || !selectedEvent" @click="loadEvent">
+        <span v-if="loadingForm" class="spinner mr-1" aria-hidden="true" />{{ loadingForm ? '読み込み中…' : 'フォームを読み込む' }}
       </button>
+
+      <div v-if="currentHeaders.length" class="mt-3">
+        <div v-for="h in currentHeaders" :key="h" class="mb-3">
+          <label class="field-label">{{ h }}<span v-if="h === numberColumn">（自動採番）</span></label>
+          <input v-if="h === numberColumn" class="field-input bg-blue-50 text-gray-500" value="（自動採番）" disabled />
+          <input v-else v-model="formValues[h]" class="field-input" />
+        </div>
+        <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">
+          <span v-if="submitting" class="spinner mr-1" aria-hidden="true" />{{ submitting ? '登録処理中…' : '登録して印刷へ' }}
+        </button>
+      </div>
+      <p v-else class="mt-2 text-xs text-gray-500">
+        イベントを選んでフォームを読み込むと、名簿の列に基づく入力欄が出ます（窓口は上の共通セクション）。
+      </p>
     </div>
   </div>
 </template>

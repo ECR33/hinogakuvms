@@ -255,6 +255,9 @@ export interface LedgerMapping {
   displayColumns: string[];
   /** 券面に印刷する列名 */
   printColumns: string[];
+  /** 受付画面の絞り込み列名（カテゴリ・所属など）— hub が distinct 値を候補チップとして返す。
+   *  空＝チップなし（typeahead・番号 direct 入力のみで足りる場合） */
+  filterColumns: string[];
   /** 印刷する券面デザインの id（設定タブ print_design・P3 2026-12-27）。
    *  未設定＝RUNNER 既定のデザインを使う（HUB は job に design を同梱しない） */
   printDesign?: string;
@@ -326,6 +329,8 @@ export async function readMapping(
         keyColumn: kv.key_column || kv.number_column,
         displayColumns: splitList(kv.display_columns ?? ""),
         printColumns: splitList(kv.print_columns ?? ""),
+        // 受付画面の絞り込み列（カテゴリ・所属など）: 空配列＝チップなし
+        filterColumns: splitList(kv.filter_columns ?? ""),
         // 券面デザイン選択（P3・2026-12-27）: 空・未設定は undefined（RUNNER 既定）
         printDesign: kv.print_design?.trim() || undefined,
       };
@@ -340,13 +345,15 @@ export async function writeMapping(
   m: LedgerMapping,
 ): Promise<void> {
   await ensureSheet(sa, spreadsheetId, MAPPING_SHEET);
-  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B7`, [
+  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B8`, [
     ["key", "value"],
     ["sheet_name", m.sheetName],
     ["number_column", m.numberColumn],
     ["key_column", m.keyColumn || m.numberColumn],
     ["display_columns", m.displayColumns.join(",")],
     ["print_columns", m.printColumns.join(",")],
+    // 受付画面の絞り込み列（カテゴリ・所属など）: 未設定なら空欄（チップなし）
+    ["filter_columns", m.filterColumns.join(",")],
     // 券面デザイン選択（P3・2026-12-27）: 未設定なら空欄（RUNNER 既定）
     ["print_design", m.printDesign ?? ""],
   ]);
@@ -778,15 +785,48 @@ export async function searchParticipants(
 ): Promise<{ headers: string[]; row: string[] }[]> {
   const { headers, rows } = await readSheetRows(sa, spreadsheetId, mapping);
   const q = query.trim().toLowerCase();
-  const cols = mapping.displayColumns.length > 0
-    ? mapping.displayColumns.map((c) => headers.indexOf(c)).filter((i) => i >= 0)
-    : headers.map((_, i) => i);
+  // 検索対象: 表示列 ＋ 番号/キー列 ＋ 絞り込み列（カテゴリ・所属など）。
+  // displayColumns に番号列・カテゴリ列が無くて見えない事態を防ぐ（受付画面の
+  // 「番号入力」「カテゴリチップ」で見つけられるように・2026-12-28 受付機能）。
+  const extraCols = [mapping.numberColumn, mapping.keyColumn, ...mapping.filterColumns];
+  const baseCols = mapping.displayColumns.length > 0 ? mapping.displayColumns : headers;
+  const cols = [...new Set([...baseCols, ...extraCols])]
+    .map((c) => headers.indexOf(c))
+    .filter((i) => i >= 0);
   const out: { headers: string[]; row: string[] }[] = [];
   for (const row of rows) {
     if (cols.some((i) => (row[i] ?? "").toLowerCase().includes(q))) {
       out.push({ headers, row });
       if (out.length >= 20) break;
     }
+  }
+  return out;
+}
+
+/** 受付画面の絞り込み（ narrowed ）候補: filterColumns（カテゴリ・所属など）の distinct 値を返す。
+ *  filterColumns 空＝空オブジェクト（チップなし）。各列 最大50件（チップ溢れ防止・「選択肢が多すぎる」対策） */
+export async function readFilterValues(
+  sa: ServiceAccount,
+  spreadsheetId: string,
+  mapping: LedgerMapping,
+): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  if (mapping.filterColumns.length === 0) return out;
+  const { headers, rows } = await readSheetRows(sa, spreadsheetId, mapping);
+  for (const col of mapping.filterColumns) {
+    const idx = headers.indexOf(col);
+    if (idx < 0) continue;
+    const seen = new Set<string>();
+    const vals: string[] = [];
+    for (const row of rows) {
+      const v = (row[idx] ?? "").trim();
+      if (v && !seen.has(v)) {
+        seen.add(v);
+        vals.push(v);
+        if (vals.length >= 50) break;
+      }
+    }
+    out[col] = vals;
   }
   return out;
 }

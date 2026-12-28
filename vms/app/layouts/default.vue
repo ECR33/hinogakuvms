@@ -22,7 +22,7 @@ async function logout() {
           <nav class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <NuxtLink to="/" class="nav-link">ホーム</NuxtLink>
             <!-- 「準備／当日」でグループ化（2026-12-28 メニュー整理）:
-                 準備＝イベント作成・列割当・券面デザイン ／ 当日＝当日登録 -->
+                 準備＝イベント作成・列割当・券面デザイン ／ 当日＝受付（探して印刷・新規登録） -->
             <span class="nav-group-label">準備</span>
             <span class="flex items-center gap-x-2">
               <NuxtLink to="/catalog" class="nav-link">catalog</NuxtLink>
@@ -31,7 +31,7 @@ async function logout() {
             </span>
             <span class="nav-group-label">当日</span>
             <span class="flex items-center gap-x-2">
-              <NuxtLink to="/enroll" class="nav-link">ENROLL</NuxtLink>
+              <NuxtLink to="/enroll" class="nav-link">受付</NuxtLink>
             </span>
           </nav>
           <span class="max-w-[14rem] truncate sm:max-w-none">{{ user.email }}</span>

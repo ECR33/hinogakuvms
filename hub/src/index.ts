@@ -46,6 +46,7 @@ import {
   clearValues,
   findParticipantByNumber,
   searchParticipants,
+  readFilterValues,
   readDesigns,
   writeDesign,
   deleteDesign,
@@ -509,7 +510,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!m || typeof m.sheetName !== "string" || typeof m.numberColumn !== "string" ||
           m.sheetName.trim() === "" || m.numberColumn.trim() === "") {
         return Response.json(
-          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns?, printDesign? } が必要です" },
+          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns?, filterColumns?, printDesign? } が必要です" },
           { status: 400 },
         );
       }
@@ -519,6 +520,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         keyColumn: (typeof m.keyColumn === "string" ? m.keyColumn : m.numberColumn).trim() || m.numberColumn.trim(),
         displayColumns: Array.isArray(m.displayColumns) ? m.displayColumns.map((x) => String(x).trim()).filter(Boolean) : [],
         printColumns: Array.isArray(m.printColumns) ? m.printColumns.map((x) => String(x).trim()).filter(Boolean) : [],
+        // 受付画面の絞り込み列（カテゴリ・所属など）: 空は空配列として正規化（チップなし）
+        filterColumns: Array.isArray(m.filterColumns) ? m.filterColumns.map((x) => String(x).trim()).filter(Boolean) : [],
         // 券面デザイン選択（P3・2026-12-27）: 空文字は未設定（RUNNER 既定）として正規化
         printDesign: typeof m.printDesign === "string" && m.printDesign.trim() !== "" ? m.printDesign.trim() : undefined,
       };
@@ -852,6 +855,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const design = await resolveTicketDesign(env, sa, mapping.printDesign);
       // 印刷キュー投入（DO）
       const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+      // 番号を「受付済み」としても記録（checkin と整合・受付画面の「印刷済み」バッジ用・2026-12-28）
+      await stub.fetch(new Request(`https://do.internal/claim?id=${encodeURIComponent(number)}`));
       const enqueueRes = await stub.fetch(
         new Request("https://do.internal/enqueue", {
           method: "POST",
@@ -866,6 +871,32 @@ async function handle(request: Request, env: Env): Promise<Response> {
       await appendCheckinLog(sa, ledgerId, [number, nowIso, windowNo, "当日登録"]);
 
       return Response.json({ status: "enrolled", number, fields, job: enq.job ?? null });
+    }
+
+    // GET /api/event/:eventId/categories — 受付画面の絞り込み候補（カテゴリ・所属などの列の distinct 値・チップ化）。
+    // filterColumns 未設定なら空オブジェクト（チップなし）。前端は typeahead・番号 direct 入りにフォールバック。
+    const categoriesMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/categories$/);
+    if (categoriesMatch && request.method === "GET") {
+      const eventId = categoriesMatch[1];
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) return Response.json({ error: `イベント '${eventId}' を解決できません` }, { status: 503 });
+      const mapping = await readMapping(sa, ledgerId);
+      if (!mapping) return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
+      const values = await readFilterValues(sa, ledgerId, mapping);
+      return Response.json({ columns: Object.keys(values), values });
+    }
+
+    // GET /api/event/:eventId/printed — 受付済み番号の一覧（受付画面の「印刷済み」バッジ表示用）。
+    // 正は DO の冪等キャッシュ（#seen・メモリのみ）。DO 再起動で消えるが、冪等性の正は LEDGER 受付ログ。
+    const printedMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/printed$/);
+    if (printedMatch && request.method === "GET") {
+      const eventId = printedMatch[1];
+      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+      const res = await stub.fetch(new Request("https://do.internal/seen-list"));
+      const data = (await res.json()) as { ids?: string[] };
+      return Response.json({ numbers: data.ids ?? [] });
     }
 
     // /api/event/:eventId/... → EventRoom DO へ仲介

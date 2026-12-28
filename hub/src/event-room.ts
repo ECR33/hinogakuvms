@@ -102,6 +102,12 @@ export class EventRoom {
         return Response.json({ seen: id ? this.#seen.has(id) : false });
       }
 
+      case "/seen-list": {
+        // 受付済み番号の一覧（受付画面の「印刷済み」バッジ表示用・2026-12-28）。
+        // 読み取りのみ・メモリ因此し DO 再起動で消える（冪等性の正は LEDGER 受付ログ）。
+        return Response.json({ ids: [...this.#seen] });
+      }
+
       case "/claim": {
         // 冪等保証（アトミックなチェック&セット）。DO は直列実行なので競合しない。
         // 内部（HUB worker）からのみ使用。外部公開しないこと（proxy で遮断）。

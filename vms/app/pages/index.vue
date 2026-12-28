@@ -111,7 +111,7 @@ watch(loggedIn, (v) => {
                  （Google Spreadsheet 等）专用の印として統一（2026-12-28 ユーザー指摘で不統一を修正） -->
             <NuxtLink :to="`/mapper?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">MAPPER で設定</NuxtLink>
             <NuxtLink to="/designer" class="btn py-1 px-2 text-[11px]">デザイナー</NuxtLink>
-            <NuxtLink :to="`/enroll?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">当日登録（ENROLL）</NuxtLink>
+            <NuxtLink :to="`/enroll?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">受付</NuxtLink>
           </div>
         </div>
 
@@ -133,7 +133,7 @@ watch(loggedIn, (v) => {
           当日に行う操作。スキャン受付は hinotike（外部）・印刷は RUNNER（受付PC）が担当します。
         </p>
         <div class="flex flex-col gap-2">
-          <NuxtLink to="/enroll" class="btn text-left">ENROLL（当日登録）</NuxtLink>
+          <NuxtLink to="/enroll" class="btn text-left">受付（探して印刷・新規登録）</NuxtLink>
         </div>
       </div>
     </div>

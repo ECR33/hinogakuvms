@@ -12,6 +12,8 @@ interface Mapping {
   keyColumn: string
   displayColumns: string[]
   printColumns: string[]
+  /** 受付画面の絞り込み列（カテゴリ・所属など）・hub が distinct 値をチップ化。空＝チップなし */
+  filterColumns: string[]
   /** 券面デザインの id（設定タブ print_design・P3 2026-12-27）。空＝RUNNER 既定 */
   printDesign?: string
 }
@@ -36,6 +38,8 @@ const numberColumn = ref('')
 const keyColumn = ref('')
 const displayColumns = ref<string[]>([])
 const printColumns = ref<string[]>([])
+// 受付画面の絞り込み列（カテゴリ・所属など）・チップ化。空＝チップなし
+const filterColumns = ref<string[]>([])
 // 券面デザイン選択（P3・2026-12-27）: id。空文字＝未設定（RUNNER 既定）
 const printDesign = ref('')
 const designs = ref<TicketDesignSummary[]>([])
@@ -94,6 +98,7 @@ async function loadEvent() {
       if (cols.includes(mp.keyColumn)) keyColumn.value = mp.keyColumn
       displayColumns.value = (mp.displayColumns ?? []).filter((c) => cols.includes(c))
       printColumns.value = (mp.printColumns ?? []).filter((c) => cols.includes(c))
+      filterColumns.value = (mp.filterColumns ?? []).filter((c) => cols.includes(c))
       // 券面デザインの選択を復元（P3・2026-12-27。未設定は空＝「未設定」が選択态）
       printDesign.value = mp.printDesign ?? ''
       note = '（既存設定を読み込みました）'
@@ -113,6 +118,7 @@ function onSheetChange() {
   const cols = colsOf(sheetName.value)
   displayColumns.value = displayColumns.value.filter((c) => cols.includes(c))
   printColumns.value = printColumns.value.filter((c) => cols.includes(c))
+  filterColumns.value = filterColumns.value.filter((c) => cols.includes(c))
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
 }
@@ -130,6 +136,8 @@ async function save() {
           keyColumn: keyColumn.value || numberColumn.value,
           displayColumns: displayColumns.value,
           printColumns: printColumns.value,
+          // 受付画面の絞り込み列（カテゴリ・所属など）: 空＝チップなし。hub 側で正規化
+          filterColumns: filterColumns.value,
           // 券面デザイン（P3・2026-12-27）: 空＝未設定（RUNNER 既定）。hub 側で正規化
           printDesign: printDesign.value,
         },
@@ -210,6 +218,16 @@ onMounted(async () => {
       <div class="flex flex-wrap gap-2">
         <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
           <input type="checkbox" :value="c" v-model="printColumns" />
+          <span>{{ c }}</span>
+        </label>
+      </div>
+
+      <!-- 受付画面の絞り込み列（カテゴリ・所属など）・hub が distinct 値をチップ化（2026-12-28 受付機能）。
+           空＝チップなし（typeahead・番号入力のみで足りる場合） -->
+      <label class="field-label mt-3">絞り込み列（受付画面で絞る・カテゴリ/所属など→チップ化）</label>
+      <div class="flex flex-wrap gap-2">
+        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
+          <input type="checkbox" :value="c" v-model="filterColumns" />
           <span>{{ c }}</span>
         </label>
       </div>
