@@ -107,7 +107,9 @@ watch(loggedIn, (v) => {
             </span>
           </div>
           <div class="mt-1 flex flex-wrap gap-1">
-            <NuxtLink :to="`/mapper?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">MAPPER で設定 ↗</NuxtLink>
+            <!-- アプリ内ページへの遷移は同一タブ（矢印なし）。↗ は「別タブで開く外部リンク」
+                 （Google Spreadsheet 等）专用の印として統一（2026-12-28 ユーザー指摘で不統一を修正） -->
+            <NuxtLink :to="`/mapper?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">MAPPER で設定</NuxtLink>
             <NuxtLink to="/designer" class="btn py-1 px-2 text-[11px]">デザイナー</NuxtLink>
             <NuxtLink :to="`/enroll?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">当日登録（ENROLL）</NuxtLink>
           </div>
