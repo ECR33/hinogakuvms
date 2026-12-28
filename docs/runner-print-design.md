@@ -394,7 +394,7 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   catalog（saveBtn/reloadBtn）の非同期ボタンにも runBusy＋スピナーを適用（同一 CSS・helper を各ページに）。
   ③ 輸入: catalog の `.catch`（ネットワークエラー可視化）を designer/enroll/mapper の api() に
   移植（`.catch` → {status:0,json:{error}} で既存の res.status!==200 分岐がエラー表示）。
-  catalog loadCatalog に try/catch 追加。landing は login/logout のみ（遷移系・对象外）。
+  catalog loadCatalog に try/catch 追加。landing は login/logout のみ（遷移系・対象外）。
   検証: 全ページ typecheck＋JS syntax OK・スピナー渲染（幅変化で ::before 確認）・runBusy 対象ボタン網羅。
   **本番デプロイ済（Version 3b3281e7）**。
 - 2026-12-27: ユーザー指摘 — 状態メッセージ（.status）が①永続（消えない）②インライン挿入で
@@ -472,20 +472,20 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
 - 2026-12-27: ユーザー依頼 — **重なりで裏側に回ったテキスト／線を選択しやすく**。例示（z-order 入替・
   非表示・2回目クリックの透過）は参考までに、実装は**幾何ヒットテスト＋重なり集合を回す選択**に決定。
   ① **onDown を幾何ヒットテストへ**: DOM イベントターゲット（`closest`）をやめ、#ticket の子要素
-  （.tbox/.tgraphic）全部の getBoundingClientRect でクリック点を含む对象を**手前順**（DOM 逆順）に収集。
+  （.tbox/.tgraphic）全部の getBoundingClientRect でクリック点を含む対象を**手前順**（DOM 逆順）に収集。
   線はヒット枠を上下 ±4px 拡張（data-kind="line"・薄い線の掴み易さ）。ハンドル（.ghandle）クリックは
   従来どおり その graphic のサイズ変更ドラッグ（ハンドルは箱の外なので幾何テストでは取れないため特例）。
   ② **重なり透過選択**: その地点の重なり集合（hits・手前順）に「現在の選択」がいる →
-  クリックで次の奥の对象へ（末尾なら手先へ周回）。座標依存（同一点検出）ではなく**集合所属**で判定
-  するためレイアウト変動に強い。選択が重なり集合にいない／1对象のみ → 手前を通常選択（従来動作）。
-  ③ **気づき（discoverability）**: selInfo に「（N对象重なり・同一点再クリックで奥へ）」を先頭表示
+  クリックで次の奥の対象へ（末尾なら手先へ周回）。座標依存（同一点検出）ではなく**集合所属**で判定
+  するためレイアウト変動に強い。選択が重なり集合にいない／1対象のみ → 手前を通常選択（従来動作）。
+  ③ **気づき（discoverability）**: selInfo に「（N対象重なり・同一点再クリックで奥へ）」を先頭表示
   （1回目のクリックで重なり数を伝え、2回目クリックで奥へ回る操作を案内）。プレビュー見出しにも
-  「重なりは同一点を再クリックで奥の对象へ」を追記。
+  「重なりは同一点を再クリックで奥の対象へ」を追記。
   ④ **バグ2つ修正**: (a) selInfo が長いと canvasBar（flex-wrap）が折り返し券面が動く→
   `#selInfo { flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }`
-  で1行固定。(b) selectRow/selectGraphic が互いの選択をクリアせず重なり判定が誤对象を指す→
+  で1行固定。(b) selectRow/selectGraphic が互いの選択をクリアせず重なり判定が誤対象を指す→
   排他化（片方を set するとき他方を null＋両詳細パネルを再描画）。
-  検証: tsc＋JS syntax OK・dev 実測（重なり3对象の一点を連続クリック: Graphic #1 → ボックス1 →
+  検証: tsc＋JS syntax OK・dev 実測（重なり3対象の一点を連続クリック: Graphic #1 → ボックス1 →
   Graphic #1 と周回・ヒント表示確認・シート高/位置はクリック間で不変）。**本番デプロイ済（Version 3a9364e6）**。
 - 2026-12-27: ユーザー報告 — **スマホ（狭い表示幅）でクリック時メッセージによりプレビュー位置がズレる**。
   原因: selInfo が canvasBar（flex-wrap）内にあり、狭い幅では折り返し行数がメッセージ長で変わり、
@@ -503,17 +503,17 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   同一点クリック＝レイヤー切替は維持しつつ、**マウスを離した後に少し離れた場所をクリックしても
   選択中レイヤーをドラッグできる**ように。
   実装（onDown の選択判定を3分岐に）:
-  ① **同一点（前クリック±8px）かつ重なり集合** → 次の奥の对象へ切替（従来どおり周回）。
-  ② **少し外れ（前クリックから8px超）かつ 選択中对象の矩形内**（線は上下±4px）→
+  ① **同一点（前クリック±8px）かつ重なり集合** → 次の奥の対象へ切替（従来どおり周回）。
+  ② **少し外れ（前クリックから8px超）かつ 選択中対象の矩形内**（線は上下±4px）→
   **選択中をそのままドラッグ**（切替えない・selEl = 選択中要素を kids 走査で取得・クォート nests 回避）。
   ③ それ以外 → 手前を通常選択（従来）。
   選択の持続: lastClickXY（画面px）を mousedown ごとに記録・空きクリック/ハンドルで null リセット。
-  検証: tsc＋JS syntax OK・dev 実測（重なり3对象: 同一点×3で G0→R1→R0 周回 → **30px 横外れクリックで
+  検証: tsc＋JS syntax OK・dev 実測（重なり3対象: 同一点×3で G0→R1→R0 周回 → **30px 横外れクリックで
   DRAGR0（選択中地域をドラッグ・切替えず）** → 空きクリックで解除 → 同一点で周回再開 G0→R1 を確認）。
   デプロイ注意: 1回目の deploy が旧コードを配信中だったため（edge/race 疑い）**再デプロイで解決**
   （本番 size 49645 = dev と一致・selEl/lastClickXY マーカー確認）。**本番デプロイ済（Version 0a1ecaee）**。
 - 2026-12-27: ユーザー依頼2点 — **① デザインごとのグリッド幅を覚えておき読込時に復元**（続きの編集で
-  グリッド幅が違い想定外に多数の对象が動き、戻しても同じ位置に戻らない問題）、**② 元に戻す機能（Ctrl+Z）**。
+  グリッド幅が違い想定外に多数の対象が動き、戻しても同じ位置に戻らない問題）、**② 元に戻す機能（Ctrl+Z）**。
   ① **スキーマ拡張**: TicketDesign に `gridMm?: number`（正の数値・validateDesign 検査・省略時5）。
   collectDesign が gridStep の現在値を保存・loadDesignIntoEditor が `setGridStep()` で復元
   （select に無い値は5へフォールバック）。グリッド幅変更自体も履歴へ（onchange で pushUndo）。
@@ -532,7 +532,7 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   HTML: `#sizeSummary`（class muted・常時表示）＋ `#sizeEditPanel`（hidden 既定・sizeList＋addSize を内包）
   ＋ `#sizeEditToggle` ボタン。renderSizes は概要にも「large 9mm ・ base 6mm ・ small 5mm」形式の
   一覧文本を生成。トグル: 開くと panel.hidden=false・summary.hidden=true・ボタン文言「編集を閉じる」、
-  閉じると逆（「サイズを編集」）。開閉状態はセッション中保持（デザイン保存对象ではない）。
+  閉じると逆（「サイズを編集」）。開閉状態はセッション中保持（デザイン保存対象ではない）。
   検証: tsc＋JS syntax OK・dev 実測（既定 closed＋概要表示→トグルで開き入力欄3組＋「編集を閉じる」→
   閉じで概要＋「サイズを編集」へ復元・title の panel/sum 値でも確認）。
   運用メモ: このセッションでは visual-browser のワークスペース相対パス解決が壊れ（DNS エラー）、
@@ -661,7 +661,7 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
    検証: local preview＋curl（cookie ありで注入 script 1件・なしで0・base64 対応）／本番でも同確認
    （cookie あり1・なし0）。deploy: hub ec15a005・vms 40d8bef6。実環境の引き継ぎはユーザー実クリックで最終確認。
 - 2026-12-27: ユーザー報告（スクリーンショット）— **vms ログイン済みでもデザイナーは未認証のまま
-  （注入 v2 でも効果なし）**。真の根本: @supabase/ssr の实际 cookie フォーマットが
+  （注入 v2 でも効果なし）**。真の根本: @supabase/ssr の実際 cookie フォーマットが
   「`base64-` プレフィックス＋base64url(JSON)」（cookieEncoding 既定）で、長い場合は
   `key.0` / `key.1` … の **chunk 分割**（MAX 3180字・combineChunks 順で連結）。
   旧パーサーは prefix を処理せず chunk も見ず、ローカルテストでは自作フォーマットで
@@ -794,7 +794,7 @@ Brother QL のラベルは用紙サイズ（62mm 等）・連続用紙・字体�
   （コンソールから直接そのイベントの操作画面へ）。commit daf99b8（A+B）＋3af7dc8（C）。
   **deploy: vms Version 50be3220**。検証: build クリーン・本番 / 200・/designer 未認証 302→/login。
   コンソール描画・?event= 事前選択は認証付きブラウザでの実クリック確認が必要（local 認証不可・ユーザー確認待ち）。
-- 2026-12-28/29: **受付画面（ENROLL 进化）完了**。ユーザー要件「ENROLL 拡張: 既存者を探して印刷＋
+- 2026-12-28/29: **受付画面（ENROLL 進化）完了**。ユーザー要件「ENROLL 拡張: 既存者を探して印刷＋
   新規登録＋探し方の工夫＋スマホ入力への配慮＋選択肢のバランス」を実装。**2 タブの受付コンソール**に:
   - **探して印刷**: 受付番号・氏名・所属で既存参加者を特定し印刷。typeahead 検索（debounce 300ms・打つ負担
     最小）＋カテゴリ絞り込みチップ（MAPPER「絞り込み列」filterColumns の distinct 値・多すぎ対策）＋
