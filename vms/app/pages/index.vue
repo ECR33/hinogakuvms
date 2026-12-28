@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// ランディング（公開）。ログイン済みなら「イベント毎コンソール（準備ステダッシュ）＋当日」、
+// ランディング（公開）。ログイン済みなら「イベント毎の準備状況＋当日のオペレーション」、
 // 未ログインならログインボタンを出す。会員判定は middleware が各操作ページで担保（ここではない）。
-// 2026-12-28 メニュー整理 C: イベント単位の準備ステダッシュ（マッピング/デザイン ✓✗）を
+// 2026-12-28 メニュー整理 C: イベント単位の準備状況（マッピング/デザイン ✓✗）を
 // catalog×mapping から組み立て、イベント別リンク（?event= 事前選択）で「設定へ／当日へ」をつなぐ。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string; status: string }
 interface EventStatus { eventCode: string; title: string; mappingOk: boolean; designOk: boolean }
@@ -21,7 +21,7 @@ function errMsg(e: unknown): string {
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
 }
 
-// イベント毎の準備ステダッシュ: open イベント × mapping（設定済みか・printDesign 選択済みか）
+// イベント毎の準備状況: open イベント × mapping（設定済みか・printDesign 選択済みか）
 async function loadConsole() {
   if (!loggedIn.value || loadingConsole.value) return
   loadingConsole.value = true
@@ -36,13 +36,13 @@ async function loadConsole() {
           const mp = m.mapping
           return { eventCode: e.eventCode, title: e.title ?? '', mappingOk: !!mp, designOk: !!(mp?.printDesign) }
         } catch {
-          // mapping 未設定（404/400 等）は「未設定」として表示（console 全体は落とさない）
+          // mapping 未設定（404/400 等）は「未設定」として表示（1イベントでも全体は落とさない）
           return { eventCode: e.eventCode, title: e.title ?? '', mappingOk: false, designOk: false }
         }
       }),
     )
   } catch (e) {
-    consoleError.value = `準備ステダッシュの読み込みに失敗しました: ${errMsg(e)}`
+    consoleError.value = `準備状況の読み込みに失敗しました: ${errMsg(e)}`
   } finally {
     loadingConsole.value = false
   }
@@ -51,7 +51,7 @@ async function loadConsole() {
 onMounted(() => {
   if (loggedIn.value) loadConsole()
 })
-// 後からログイン（セッション復元）した場合も console を取り直す
+// 後からログイン（セッション復元）した場合も準備状況を取り直す
 watch(loggedIn, (v) => {
   if (v) loadConsole()
 })
@@ -77,9 +77,9 @@ watch(loggedIn, (v) => {
         <NuxtLink to="/login" class="ml-2 text-xs text-gray-500 underline">（再ログイン）</NuxtLink>
       </p>
 
-      <!-- イベント毎コンソール（C・2026-12-28）: 準備ステダッシュ＋イベント別リンク -->
+      <!-- イベント毎の準備状況（C・2026-12-28）: 状況表示＋イベント別リンク -->
       <div class="card mb-4">
-        <h2 class="mb-1 text-sm font-semibold text-gray-800">イベントの準備 — 設定ステダッシュ</h2>
+        <h2 class="mb-1 text-sm font-semibold text-gray-800">イベントの準備</h2>
         <p class="mb-3 text-xs text-gray-500">open なイベント毎の準備状況。✗ は未設定です（MAPPER へ設定してください）。</p>
 
         <p v-if="loadingConsole" class="mb-2 text-xs text-gray-500">

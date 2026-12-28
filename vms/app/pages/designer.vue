@@ -460,7 +460,7 @@ function onDown(e: MouseEvent) {
   }
   const ticket = ticketEl.value
   if (!ticket || !canvasVisible.value) return
-  // 幾何ヒットテスト: クリック点を含む矩形の对象を全部集める。手前順＝DOM 逆順（graphic はテキストより後に追加され手前）
+  // 幾何ヒットテスト: クリック点を含む矩形の対象を全部集める。手前順＝DOM 逆順（graphic はテキストより後に追加され手前）
   const hits: HTMLElement[] = []
   const kids = Array.from(ticket.children)
   for (let i = kids.length - 1; i >= 0; i--) {
@@ -484,7 +484,7 @@ function onDown(e: MouseEvent) {
     }
     return
   }
-  // 選択維持ドラッグ: 選択中对象の矩形の「少し外れ」クリック → 選択中をそのままドラッグ。
+  // 選択維持ドラッグ: 選択中対象の矩形の「少し外れ」クリック → 選択中をそのままドラッグ。
   // 同一点（±8px）再クリック＝レイヤー切替（透過）、少し外れ＝ドラッグ、それ以外＝手前を通常選択
   const same = lastClickXY !== null && Math.abs(e.clientX - lastClickXY.x) <= 8 && Math.abs(e.clientY - lastClickXY.y) <= 8
   let pick = hits[0]
