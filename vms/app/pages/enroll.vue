@@ -372,13 +372,17 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-        <button
-          v-if="activeFilters.length"
-          class="btn py-1 px-2 text-[11px] mt-1"
-          @click="clearFilters"
-        >
-          チップを解除（{{ activeFilters.length }}）
-        </button>
+        <!-- チップ解除ボタン行は高さを予約（h-8）: チップの切替でチップブロックの高さが
+             変わらず、ページ下端の	jitter を防ぐ（2026-12-29） -->
+        <div class="mt-1 h-8">
+          <button
+            v-if="activeFilters.length"
+            class="btn py-1 px-2 text-[11px]"
+            @click="clearFilters"
+          >
+            チップを解除（{{ activeFilters.length }}）
+          </button>
+        </div>
       </div>
 
       <!-- 検索ボックス（typeahead・clearable: 入力があるとき右に × ボタン・2026-12-29） -->
@@ -401,6 +405,9 @@ onMounted(async () => {
         </button>
       </div>
 
+      <!-- 検索状態＋結果領域: min-height コンテナで高さを安定させ、ページ下端の変化による
+           スクロール	jitter（上下ピクピク）を防ぐ（2026-12-29） -->
+      <div class="min-h-[9rem]">
       <p v-if="searching" class="mt-2 text-xs text-gray-500">
         <span class="spinner mr-1" aria-hidden="true" />検索中…
       </p>
@@ -448,6 +455,7 @@ onMounted(async () => {
         </p>
       </div>
       <p v-else-if="!searching && !searchError" class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
+      </div>
     </div>
 
     <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29） -->
