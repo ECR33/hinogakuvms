@@ -357,6 +357,13 @@ async function printGroup() {
     if (failed) parts.push(`${failed}件 失敗${failedNumbers.length ? `（${failedNumbers.join('・')}）` : ''}`)
     toast(`グループ印刷: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
     await loadPrinted() // 印刷済みバッジを更新
+    // 印刷が完了したらグループパネルを閉じる（残って「作業未完」に見えるのを防ぐ・2026-12-29）。
+    // 失敗があった時だけパネルを残し、その分やり直せるようにする。
+    if (failed === 0) {
+      groupMembers.value = []
+      groupName.value = ''
+      groupSelected.value = []
+    }
   } catch (e) {
     toast(`グループ印刷失敗: ${errMsg(e)}`, false)
   } finally {
