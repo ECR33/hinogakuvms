@@ -778,7 +778,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
       }
       const q = url.searchParams.get("q") ?? "";
-      const matches = await searchParticipants(sa, ledgerId, mapping, q);
+      // f=（カンマ区切り）: チップ絞り込み値（filterColumns 完全一致・複数可・2026-12-29）。空なら絞込なし。
+      const filters = (url.searchParams.get("f") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s !== "");
+      const matches = await searchParticipants(sa, ledgerId, mapping, q, filters);
       const out = matches.map(({ headers, row }) => {
         const nIdx = headers.indexOf(mapping.numberColumn);
         const rec: Record<string, string> = {};
@@ -788,7 +793,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
         }
         return { number: nIdx >= 0 ? (row[nIdx] ?? "") : "", fields: rec };
       });
-      return Response.json({ query: q, matches: out });
+      return Response.json({ query: q, filters, matches: out });
     }
 
     // POST /api/event/:eventId/enroll — 当日登録（M6）

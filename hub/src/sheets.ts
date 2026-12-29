@@ -776,15 +776,20 @@ export async function findParticipantByNumber(
   return null;
 }
 
-/** 表示列（無ければ全列）の部分一致検索 — QR 不在時の SCAN 一覧用（最大20件） */
+/** 表示列（無ければ全列）の部分一致検索 — QR 不在時の SCAN 一覧用（最大20件）。
+ *  filters（チップ）: filterColumns の distinct 値との完全一致で絞り込む
+ *  （複数値＝OR・query とは AND 結合・2026-12-29 受付チップの選択/解除対応） */
 export async function searchParticipants(
   sa: ServiceAccount,
   spreadsheetId: string,
   mapping: LedgerMapping,
   query: string,
+  filters?: string[],
 ): Promise<{ headers: string[]; row: string[] }[]> {
   const { headers, rows } = await readSheetRows(sa, spreadsheetId, mapping);
   const q = query.trim().toLowerCase();
+  // 絞り込み値（チップ）: filterColumns の distinct 値との完全一致（複数選択＝OR）
+  const filterVals = (filters ?? []).map((s) => s.trim()).filter((s) => s !== "");
   // 検索対象: 表示列 ＋ 番号/キー列 ＋ 絞り込み列（カテゴリ・所属など）。
   // displayColumns に番号列・カテゴリ列が無くて見えない事態を防ぐ（受付画面の
   // 「番号入力」「カテゴリチップ」で見つけられるように・2026-12-28 受付機能）。
@@ -793,12 +798,19 @@ export async function searchParticipants(
   const cols = [...new Set([...baseCols, ...extraCols])]
     .map((c) => headers.indexOf(c))
     .filter((i) => i >= 0);
+  // 絞り込み列の列インデックス（チップの完全一致絞り込みに使用）
+  const filterIdx = mapping.filterColumns.map((c) => headers.indexOf(c)).filter((i) => i >= 0);
   const out: { headers: string[]; row: string[] }[] = [];
   for (const row of rows) {
-    if (cols.some((i) => (row[i] ?? "").toLowerCase().includes(q))) {
-      out.push({ headers, row });
-      if (out.length >= 20) break;
+    // チップ絞り込み: filters が非空なら絞り込み列の値が少なくとも1つ filters に含まれること
+    if (filterVals.length > 0) {
+      const rowVals = filterIdx.map((i) => (row[i] ?? "").trim());
+      if (!rowVals.some((v) => filterVals.includes(v))) continue;
     }
+    // キーワード: 部分一致（空ならスキップ＝全件/チップ絞り込み結果を出す）
+    if (q !== "" && !cols.some((i) => (row[i] ?? "").toLowerCase().includes(q))) continue;
+    out.push({ headers, row });
+    if (out.length >= 20) break;
   }
   return out;
 }

@@ -115,6 +115,8 @@ const searchQuery = ref('')
 const searchResults = ref<SearchMatch[]>([])
 const searching = ref(false)
 const searchError = ref('')
+// チップ絞り込み（2026-12-29）: 選択/解除のトグル値（複数可・完全一致・hub 側で絞込）。フリーキーワードと独立。
+const activeFilters = ref<string[]>([])
 const categories = ref<Categories | null>(null)
 const printedNumbers = ref<string[]>([])
 const printing = ref(false)
@@ -136,7 +138,7 @@ async function runSearch() {
   searchError.value = ''
   try {
     const j = await $fetch<{ matches?: SearchMatch[] }>('/api/search', {
-      query: { event: selectedEvent.value, q: searchQuery.value },
+      query: { event: selectedEvent.value, q: searchQuery.value, f: activeFilters.value.join(',') },
     })
     searchResults.value = j.matches ?? []
   } catch (e) {
@@ -175,9 +177,17 @@ async function loadPrinted() {
   }
 }
 
-// カテゴリチップ tapped → その値を検索語にして絞る（「選択肢が多すぎる」対策のクイックフィルタ）
-function pickCategory(v: string) {
-  searchQuery.value = v
+// チップ tapped → 選択/解除をトグル（複数可・キーワードと独立・キーワードとは AND 結合・2026-12-29）。
+// 旧実装はキーワード化して既存入力を上書きしていたため、フィルタとフリーキーワードの併用に変えた。
+function toggleFilter(v: string) {
+  if (activeFilters.value.includes(v)) activeFilters.value = activeFilters.value.filter((x) => x !== v)
+  else activeFilters.value = [...activeFilters.value, v]
+  runSearch()
+}
+
+// チップをすべて解除
+function clearFilters() {
+  activeFilters.value = []
   runSearch()
 }
 
@@ -213,6 +223,7 @@ watch(selectedEvent, (ev) => {
     loadPrinted()
     loadEvent() // 新規登録フォームも自動読み込み（タブを切り替えた時点で既に対応れている）
     searchQuery.value = ''
+    activeFilters.value = [] // イベント切り替え時はチップ選択もクリア
     searchResults.value = []
     searchError.value = ''
   }
@@ -274,10 +285,11 @@ onMounted(async () => {
     <!-- タブ1: 探して印刷 -->
     <div v-if="activeTab === 'search'" class="card">
       <p class="mb-2 text-xs text-gray-600">
-        受付番号・氏名・所属などを入力すると候補が出ます。<strong>タップで印刷</strong>できます。上のチップで絞れます。
+        受付番号・氏名・所属などを入力すると候補が出ます。<strong>タップで印刷</strong>できます。
+        チップは選択/解除でき（複数選択可）、キーワードでさらに絞れます。
       </p>
 
-      <!-- カテゴリ絞り込みチップ（mapping filterColumns）。未設定なら非表示 -->
+      <!-- カテゴリ絞り込みチップ（mapping filterColumns）。選択/解除トグル（複数可・2026-12-29）。未設定なら非表示 -->
       <div v-if="categories && categories.columns.length" class="mb-3">
         <div v-for="col in categories.columns" :key="col" class="mb-1">
           <span class="text-[10px] text-gray-500">{{ col }} で絞る:</span>
@@ -286,12 +298,21 @@ onMounted(async () => {
               v-for="v in categories.values[col] ?? []"
               :key="`${col}-${v}`"
               class="btn py-1 px-2 text-[11px]"
-              @click="pickCategory(v)"
+              :class="activeFilters.includes(v) ? 'bg-blue-50 ring-2 ring-blue-300 font-semibold' : ''"
+              :aria-pressed="activeFilters.includes(v)"
+              @click="toggleFilter(v)"
             >
               {{ v }}
             </button>
           </div>
         </div>
+        <button
+          v-if="activeFilters.length"
+          class="btn py-1 px-2 text-[11px] mt-1"
+          @click="clearFilters"
+        >
+          チップを解除（{{ activeFilters.length }}）
+        </button>
       </div>
 
       <!-- 検索ボックス（typeahead） -->
