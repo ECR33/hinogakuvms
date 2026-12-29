@@ -14,6 +14,8 @@ interface Mapping {
   printColumns: string[]
   /** 受付画面の絞り込み列（カテゴリ・所属など）・hub が distinct 値をチップ化。空＝チップなし */
   filterColumns: string[]
+  /** グループ（同伴者まとめ）列 — 同一値の行が1グループ。空＝グループ機能なし（2026-12-29） */
+  groupColumn: string
   /** 券面デザインの id（設定タブ print_design・P3 2026-12-27）。空＝RUNNER 既定 */
   printDesign?: string
 }
@@ -40,6 +42,8 @@ const displayColumns = ref<string[]>([])
 const printColumns = ref<string[]>([])
 // 受付画面の絞り込み列（カテゴリ・所属など）・チップ化。空＝チップなし
 const filterColumns = ref<string[]>([])
+// グループ（同伴者まとめ）列（2026-12-29）・同一値の行が1グループ。空＝グループ機能なし
+const groupColumn = ref('')
 // 券面デザイン選択（P3・2026-12-27）: id。空文字＝未設定（RUNNER 既定）
 const printDesign = ref('')
 const designs = ref<TicketDesignSummary[]>([])
@@ -99,7 +103,9 @@ async function loadEvent() {
       displayColumns.value = (mp.displayColumns ?? []).filter((c) => cols.includes(c))
       printColumns.value = (mp.printColumns ?? []).filter((c) => cols.includes(c))
       filterColumns.value = (mp.filterColumns ?? []).filter((c) => cols.includes(c))
-      // 券面デザインの選択を復元（P3・2026-12-27。未設定は空＝「未設定」が選択态）
+      // グループ列（2026-12-29）: 存在し現行列にあるときだけ復元・それ以外は空（未設定）
+      groupColumn.value = typeof mp.groupColumn === 'string' && cols.includes(mp.groupColumn) ? mp.groupColumn : ''
+      // 券面デザインの選択を復元（P3・2026-12-27。未設定は空＝「未設定」が選択状態）
       printDesign.value = mp.printDesign ?? ''
       note = '（既存設定を読み込みました）'
     }
@@ -119,6 +125,7 @@ function onSheetChange() {
   displayColumns.value = displayColumns.value.filter((c) => cols.includes(c))
   printColumns.value = printColumns.value.filter((c) => cols.includes(c))
   filterColumns.value = filterColumns.value.filter((c) => cols.includes(c))
+  if (!cols.includes(groupColumn.value)) groupColumn.value = ''
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
 }
@@ -138,6 +145,8 @@ async function save() {
           printColumns: printColumns.value,
           // 受付画面の絞り込み列（カテゴリ・所属など）: 空＝チップなし。hub 側で正規化
           filterColumns: filterColumns.value,
+          // グループ（同伴者まとめ）列（2026-12-29）: 空＝グループ機能なし。hub 側で正規化
+          groupColumn: groupColumn.value,
           // 券面デザイン（P3・2026-12-27）: 空＝未設定（RUNNER 既定）。hub 側で正規化
           printDesign: printDesign.value,
         },
@@ -231,6 +240,14 @@ onMounted(async () => {
           <span>{{ c }}</span>
         </label>
       </div>
+
+      <!-- グループ（同伴者まとめ）列（2026-12-29）: 同一値の行が1グループ。代表者受付の
+           「メンバー1人 → グループ全員」に使用。空＝グループ機能なし（/group は 400） -->
+      <label class="field-label mt-3">グループ列（同伴者まとめ・同一値の行が1グループ）</label>
+      <select v-model="groupColumn" class="field-input">
+        <option value="">（未選択 — グループ機能なし）</option>
+        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
+      </select>
 
       <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
       <label class="field-label mt-3">券面デザイン（イベントごとに選択・DESIGNER で作成済み）</label>

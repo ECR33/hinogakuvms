@@ -10,6 +10,8 @@ interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping { numberColumn?: string; sheetName?: string }
 interface SearchMatch { number: string; fields: Record<string, string> }
+// グループメンバー（/api/group の返却: 番号＋券面フィールド＋印刷済み状態・2026-12-29）
+interface GroupMember { number: string; fields: Record<string, string>; printed: boolean }
 interface Categories { columns: string[]; values: Record<string, string[]> }
 
 const catalogEntries = ref<CatalogEntry[]>([])
@@ -131,7 +133,7 @@ async function submit() {
 }
 
 // ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
-const activeTab = ref<'search' | 'new'>('search')
+const activeTab = ref<'search' | 'new' | 'group'>('search')
 const searchQuery = ref('')
 const searchResults = ref<SearchMatch[]>([])
 const searching = ref(false)
@@ -141,6 +143,17 @@ const activeFilters = ref<string[]>([])
 const categories = ref<Categories | null>(null)
 const printedNumbers = ref<string[]>([])
 const printing = ref(false)
+
+// ===== 「グループで印刷」タブ（2026-12-29 代表者受付: メンバー1人 → グループ全員） =====
+// 代表者（または同伴者）が来たら、メンバー1人を特定してグループ全員をまとめて印刷。
+// 遅参者は外して後で個別印刷する。
+const groupQuery = ref('')
+const groupLoading = ref(false)
+const groupError = ref('')
+const groupName = ref('')
+const groupMembers = ref<GroupMember[]>([])
+const groupSelected = ref<string[]>([]) // 選択中の受付番号（既定: 未印刷の全員）
+const groupPrinting = ref(false)
 
 // typeahead: 入力停止 300ms で検索（打つ負担を最小化）
 let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -279,6 +292,79 @@ async function doPrint(m: SearchMatch) {
   }
 }
 
+// メンバー1人（受付番号 or 氏名）からグループ全員を検索し、チェック一覧表示（2026-12-29 代表者受付）
+async function loadGroup() {
+  if (!selectedEvent.value) {
+    groupError.value = 'まずイベントを選んでください'
+    return
+  }
+  const q = groupQuery.value.trim()
+  if (!q) {
+    groupError.value = 'メンバーの受付番号または氏名を入力してください'
+    return
+  }
+  groupLoading.value = true
+  groupError.value = ''
+  groupName.value = ''
+  groupMembers.value = []
+  groupSelected.value = []
+  try {
+    const j = await $fetch<{ group?: string; members?: GroupMember[] }>('/api/group', {
+      query: { event: selectedEvent.value, q },
+    })
+    groupName.value = j.group ?? ''
+    groupMembers.value = j.members ?? []
+    // 既定選択: 「未印刷」の全員（印刷済みはバッジ付き・既定では外す。再印刷したいときだけ手動選択）
+    groupSelected.value = groupMembers.value.filter((m) => !m.printed && m.number).map((m) => m.number)
+  } catch (e) {
+    groupError.value = errMsg(e)
+  } finally {
+    groupLoading.value = false
+  }
+}
+
+// 選択中のグループメンバーを印刷（checkin を1人ずつ・冪等・印刷済みは done が返る）
+async function printGroup() {
+  if (!selectedEvent.value || groupSelected.value.length === 0) return
+  groupPrinting.value = true
+  let recorded = 0
+  let done = 0
+  let failed = 0
+  const failedNumbers: string[] = []
+  try {
+    for (const number of groupSelected.value) {
+      try {
+        const j = await $fetch<{ status?: string; number?: string }>('/api/checkin', {
+          method: 'POST',
+          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim() },
+        })
+        if (j.status === 'recorded') {
+          recorded++
+          if (!printedNumbers.value.includes(number)) printedNumbers.value = [...printedNumbers.value, number]
+        } else if (j.status === 'done') {
+          done++
+        } else {
+          failed++
+          failedNumbers.push(number)
+        }
+      } catch {
+        failed++
+        failedNumbers.push(number)
+      }
+    }
+    const parts: string[] = []
+    if (recorded) parts.push(`${recorded}件 印刷キュー投入`)
+    if (done) parts.push(`${done}件 記録済み`)
+    if (failed) parts.push(`${failed}件 失敗${failedNumbers.length ? `（${failedNumbers.join('・')}）` : ''}`)
+    toast(`グループ印刷: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
+    await loadPrinted() // 印刷済みバッジを更新
+  } catch (e) {
+    toast(`グループ印刷失敗: ${errMsg(e)}`, false)
+  } finally {
+    groupPrinting.value = false
+  }
+}
+
 // イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
 // （旧 ENROLL は手動の「読み込み」ボタンだったが、受付ではイベント確定が前提のため自動化・2026-12-29）
 watch(selectedEvent, (ev) => {
@@ -290,6 +376,12 @@ watch(selectedEvent, (ev) => {
     activeFilters.value = [] // イベント切り替え時はチップ選択もクリア
     searchResults.value = []
     searchError.value = ''
+    // グループタブの状態もイベント切り替え時はクリア（2026-12-29）
+    groupQuery.value = ''
+    groupName.value = ''
+    groupMembers.value = []
+    groupSelected.value = []
+    groupError.value = ''
   }
 })
 
@@ -304,6 +396,7 @@ onMounted(async () => {
   if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
     selectedEvent.value = String(qe)
     if (qt === 'new') activeTab.value = 'new'
+    else if (qt === 'group') activeTab.value = 'group'
   }
 })
 </script>
@@ -314,6 +407,7 @@ onMounted(async () => {
     <p class="mb-4 text-xs text-gray-600">
       参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を、
       <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
+      <strong>グループで印刷</strong>は代表者が来たとき、メンバー1人を特定してグループ全員をまとめて印刷します。
     </p>
 
     <!-- 共通: イベント＋窓口（両タブで使用） -->
@@ -345,6 +439,9 @@ onMounted(async () => {
       </button>
       <button class="btn flex-1" :class="activeTab === 'new' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'new'">
         新規登録
+      </button>
+      <button class="btn flex-1" :class="activeTab === 'group' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'group'">
+        グループで印刷
       </button>
     </div>
 
@@ -481,6 +578,66 @@ onMounted(async () => {
         </p>
         <button v-if="selectedEvent" class="btn" @click="loadEvent">再読み込み</button>
       </div>
+    </div>
+
+    <!-- タブ3: グループで印刷（2026-12-29 代表者受付: メンバー1人 → グループ全員をまとめて印刷）。
+         代表者でなくともメンバー（同伴者）が来れば同じ。遅参者はチェックを外して後で個別印刷。 -->
+    <div v-if="activeTab === 'group'" class="card">
+      <p class="mb-2 text-xs text-gray-600">
+        代表者（または同伴者）が受付にらっしゃたら、<strong>メンバー1人</strong>（受付番号または氏名）を特定して
+        グループ全員をまとめて印刷します。遅れてくる方は<strong>チェックを外し</strong>、到着時に個別印刷できます。
+      </p>
+
+      <label class="field-label">メンバー（受付番号または氏名）</label>
+      <div class="flex gap-2">
+        <input v-model="groupQuery" class="field-input flex-1" placeholder="例: 042 ／ 山田" @keydown.enter.prevent="loadGroup" />
+        <button class="btn" :disabled="groupLoading || !selectedEvent" @click="loadGroup">グループを見る</button>
+      </div>
+
+      <p v-if="groupLoading" class="mt-2 text-xs text-gray-500">
+        <span class="spinner mr-1" aria-hidden="true" />グループを検索中…
+      </p>
+      <p v-else-if="groupError" class="mt-2 text-xs text-red-700">{{ groupError }}</p>
+
+      <template v-else-if="groupMembers.length">
+        <p class="mt-2 text-xs text-gray-600">
+          グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
+          <span v-if="groupSelected.length" class="ml-2 text-gray-500">（{{ groupSelected.length }} 名を選択中）</span>
+        </p>
+        <div class="mt-2 flex flex-col gap-2">
+          <div
+            v-for="m in groupMembers"
+            :key="m.number"
+            class="rounded border p-2"
+            :class="groupSelected.includes(m.number) ? 'border-blue-300 bg-blue-50' : 'border-gray-200'"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <label class="flex items-center gap-1 text-xs text-gray-800">
+                <input type="checkbox" :value="m.number" v-model="groupSelected" :disabled="!m.number" />
+                <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
+                <span
+                  v-for="(v, k) in m.fields"
+                  :key="k"
+                  class="ml-2 inline-flex items-baseline gap-1"
+                >
+                  <span class="text-[10px] text-gray-400">{{ k }}</span>
+                  <span class="font-semibold text-gray-900">{{ v }}</span>
+                </span>
+              </label>
+              <span
+                v-if="m.printed"
+                class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
+              >印刷済み ✓</span>
+            </div>
+          </div>
+        </div>
+        <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup">
+          <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
+        </button>
+      </template>
+      <p v-else-if="selectedEvent && groupQuery.trim() && !groupLoading && !groupError" class="mt-2 text-xs text-gray-500">
+        該当するメンバーがいないか、グループ列が未設定の可能性があります。受付番号／氏名と MAPPER の「グループ列」をご確認ください。
+      </p>
     </div>
   </div>
 </template>
