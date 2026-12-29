@@ -28,6 +28,27 @@ const numberColumn = ref('')
 const formValues = ref<Record<string, string>>({})
 const windowNo = ref('')
 
+// 窓口（counter）の永続化（2026-12-29）: 端末単位（localStorage）に保存し、次回以降は remembered。
+// 受付タブレット/PC は窓口単位で運用するため端末単位が適切。実名は出さない・長くしない（券面の判別性）。
+const WINDOW_STORAGE_KEY = 'vms-window'
+function loadWindow() {
+  try {
+    const saved = localStorage.getItem(WINDOW_STORAGE_KEY)
+    if (saved !== null && saved !== '') windowNo.value = saved
+  } catch {
+    /* localStorage 不可（SSR・プライバシーモード等）は無視 */
+  }
+}
+function saveWindow() {
+  try {
+    localStorage.setItem(WINDOW_STORAGE_KEY, windowNo.value.trim())
+  } catch {
+    /* 無視 */
+  }
+}
+// 変更時に自動保存（端末単位で永続・一度設定すれば再入力不要）
+watch(windowNo, () => saveWindow())
+
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
@@ -243,6 +264,7 @@ const route = useRoute()
 // ?event=<code> でイベント事前選択。watch(selectedEvent) が発火し
 // フォーム・カテゴリチップ・印刷済みバッジを自動読み込む（?tab=new なら新規登録タブも選択）。
 onMounted(async () => {
+  loadWindow() // 端末に保存済みの窓口（counter）を復元（2026-12-29）
   await loadCatalog()
   const qe = route.query.event
   const qt = route.query.tab
@@ -274,7 +296,8 @@ onMounted(async () => {
       <div class="mt-2 flex flex-wrap items-end gap-2">
         <div>
           <label class="field-label">窓口</label>
-          <input v-model="windowNo" class="field-input w-24" placeholder="例: 1" />
+          <input v-model="windowNo" class="field-input w-28" placeholder="例: 1 / A / 西口" maxlength="10" />
+          <p class="mt-1 text-[10px] text-gray-400">端末に保存されます（次回は再入力不要）・実名は禁止・短く</p>
         </div>
         <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn">
           対象名簿シートを開く ↗
