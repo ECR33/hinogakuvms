@@ -677,6 +677,21 @@ export async function appendCheckinLog(
   );
 }
 
+/** 受付ログを読み、受付済み番号を重複なしで返す（受付画面の「印刷済み」バッジ用・2026-12-30）。
+ *  正はログ（永続）。DO #seen キャッシュは再起動で消えるため、バッジはログ基準にする。 */
+export async function readCheckinNumbers(
+  sa: ServiceAccount,
+  spreadsheetId: string,
+): Promise<string[]> {
+  try {
+    const rows = await getValues(sa, spreadsheetId, `${LOG_SHEET}!2:3000`);
+    const nums = rows.map((r) => String(r[0] ?? "").trim()).filter(Boolean);
+    return [...new Set(nums)];
+  } catch {
+    return []; // ログ未作成・読み取り失敗 → 記録なしとして扱う
+  }
+}
+
 /** 任意シートへの行追加（ENROLL の当日登録行追加など） */
 export async function appendValues(
   sa: ServiceAccount,

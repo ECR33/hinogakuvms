@@ -41,6 +41,7 @@ import {
   getValues,
   ensureReceptionLog,
   appendCheckinLog,
+  readCheckinNumbers,
   appendValues,
   deleteRowsByPrefix,
   clearValues,
@@ -693,9 +694,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!mapping) {
         return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
       }
-      let body: { number?: string; window?: string };
+      let body: { number?: string; window?: string; reprint?: boolean };
       try {
-        body = (await request.json()) as { number?: string; window?: string };
+        body = (await request.json()) as { number?: string; window?: string; reprint?: boolean };
       } catch {
         return Response.json({ error: "invalid JSON body" }, { status: 400 });
       }
@@ -719,11 +720,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
         if (i >= 0) fields[col] = match.row[i] ?? "";
       }
 
-      // ② 冪等判定: DO のアトミック claim（同一番号の二重記録・二重印刷を防止）
+      // ② 冪等判定: DO のアトミック claim（同一番号の二重記録・二重印刷を防止）。
+      //    reprint（意図的な再印刷・2026-12-30）はブロックを回避するが、claim は実行し続ける（#seen 整合のため）。
       const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
       const claimRes = await stub.fetch(new Request(`https://do.internal/claim?id=${encodeURIComponent(number)}`));
       const claim = (await claimRes.json()) as { claimed?: boolean };
-      if (claim.claimed === false) {
+      if (!body.reprint && claim.claimed === false) {
         return Response.json({ status: "done", number, message: "記録済みです。「印刷済みです」と案内してください" });
       }
 
@@ -732,9 +734,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
       const nowIso = new Date().toISOString();
 
       // ③ 受付ログ追記（番号・日時・窓口・結果のみ。氏名は書かない。
-      //    スキャン JWT 経由なら操作者の email を監査目的で5列目に添える）
+      //    スキャン JWT 経由なら操作者の email を監査目的で5列目に添える。結果: recorded / reprint）
+      const result = body.reprint ? "reprint" : "recorded";
       await ensureReceptionLog(sa, ledgerId);
-      await appendCheckinLog(sa, ledgerId, scannerEmail ? [number, nowIso, windowNo, "recorded", scannerEmail] : [number, nowIso, windowNo, "recorded"]);
+      await appendCheckinLog(sa, ledgerId, scannerEmail ? [number, nowIso, windowNo, result, scannerEmail] : [number, nowIso, windowNo, result]);
 
       // イベント名（catalog title）をシステム項目として解決（券面のイベント由来固定表示用・2026-12-27）
       const eventTitle = await resolveEventTitle(env, sa, eventId);
@@ -929,14 +932,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
 
     // GET /api/event/:eventId/printed — 受付済み番号の一覧（受付画面の「印刷済み」バッジ表示用）。
-    // 正は DO の冪等キャッシュ（#seen・メモリのみ）。DO 再起動で消えるが、冪等性の正は LEDGER 受付ログ。
+    // 正は受付ログ（永続）。DO #seen キャッシュは再起動で消えるため、バッジはログ基準にする（2026-12-30）。
     const printedMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/printed$/);
     if (printedMatch && request.method === "GET") {
       const eventId = printedMatch[1];
-      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
-      const res = await stub.fetch(new Request("https://do.internal/seen-list"));
-      const data = (await res.json()) as { ids?: string[] };
-      return Response.json({ numbers: data.ids ?? [] });
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ numbers: [] });
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) return Response.json({ numbers: [] });
+      const numbers = await readCheckinNumbers(sa, ledgerId);
+      return Response.json({ numbers });
     }
 
     // /api/event/:eventId/... → EventRoom DO へ仲介
