@@ -233,11 +233,18 @@ function carryChipsToForm() {
   if (!categories.value || !currentHeaders.value.length) return
   let carried = 0
   for (const col of categories.value.columns) {
-    const selected = (categories.value.values[col] ?? []).filter((v) => activeFilters.value.includes(v))
+    if (!currentHeaders.value.includes(col)) continue
+    const colValues = categories.value.values[col] ?? []
+    const selected = colValues.filter((v) => activeFilters.value.includes(v))
     const first = selected[0]
-    if (first !== undefined && currentHeaders.value.includes(col)) {
+    if (first !== undefined) {
       formValues.value[col] = first
       carried++
+    } else {
+      // チップ未選択の列: 欄が今その列のチップ値（チップ由来）を保持しているときだけクリアする。
+      // 手入力した値は消さない（2026-12-29「前のチップの値が残る」問題の修正）。
+      const cur = formValues.value[col]
+      if (cur !== undefined && colValues.includes(cur)) formValues.value[col] = ''
     }
   }
   if (carried > 0) toast(`チップ${carried}件を新規登録フォームに引き継ぎました`, true)
