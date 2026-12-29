@@ -128,6 +128,16 @@ function onSearchInput() {
   searchTimer = setTimeout(runSearch, 300)
 }
 
+// キーワードをクリア（×ボタン・2026-12-29 clearable）: 未処理の debounce を中止し空文字で即検索
+function clearSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  searchQuery.value = ''
+  runSearch()
+}
+
 async function runSearch() {
   if (!selectedEvent.value) {
     searchResults.value = []
@@ -315,14 +325,25 @@ onMounted(async () => {
         </button>
       </div>
 
-      <!-- 検索ボックス（typeahead） -->
+      <!-- 検索ボックス（typeahead・clearable: 入力があるとき右に × ボタン・2026-12-29） -->
       <label class="field-label">さがす（受付番号・氏名・所属など）</label>
-      <input
-        v-model="searchQuery"
-        class="field-input"
-        placeholder="例: 042 ／ 山田 ／ 音楽"
-        @input="onSearchInput"
-      />
+      <div class="relative">
+        <input
+          v-model="searchQuery"
+          class="field-input pr-8"
+          placeholder="例: 042 ／ 山田 ／ 音楽"
+          @input="onSearchInput"
+        />
+        <button
+          v-if="searchQuery"
+          class="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-800"
+          title="キーワードをクリア"
+          aria-label="キーワードをクリア"
+          @click="clearSearch"
+        >
+          ✕
+        </button>
+      </div>
 
       <p v-if="searching" class="mt-2 text-xs text-gray-500">
         <span class="spinner mr-1" aria-hidden="true" />検索中…
@@ -335,11 +356,15 @@ onMounted(async () => {
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span class="text-xs text-gray-800">
               <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
+              <!-- 項目名と値の視覚差（2026-12-29）: 項目名は 小さく・薄色、値は 太字・濃色で注目させる -->
               <span
                 v-for="(v, k) in m.fields"
                 :key="k"
-                class="ml-2 text-gray-600"
-              >{{ k }}: {{ v }}</span>
+                class="ml-2 inline-flex items-baseline gap-1"
+              >
+                <span class="text-[10px] text-gray-400">{{ k }}</span>
+                <span class="font-semibold text-gray-900">{{ v }}</span>
+              </span>
             </span>
             <span class="flex items-center gap-1">
               <span
