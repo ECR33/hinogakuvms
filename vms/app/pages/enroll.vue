@@ -133,7 +133,7 @@ async function submit() {
 }
 
 // ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
-const activeTab = ref<'search' | 'new' | 'group'>('search')
+const activeTab = ref<'search' | 'new'>('search')
 const searchQuery = ref('')
 const searchResults = ref<SearchMatch[]>([])
 const searching = ref(false)
@@ -144,10 +144,9 @@ const categories = ref<Categories | null>(null)
 const printedNumbers = ref<string[]>([])
 const printing = ref(false)
 
-// ===== 「グループで印刷」タブ（2026-12-29 代表者受付: メンバー1人 → グループ全員） =====
-// 代表者（または同伴者）が来たら、メンバー1人を特定してグループ全員をまとめて印刷。
-// 遅参者は外して後で個別印刷する。
-const groupQuery = ref('')
+// ===== グループ印刷（2026-12-29 代表者受付: メンバー1人 → グループ全員） =====
+// 「探して印刷」の結果からメンバー1人の「グループを印刷」でグループ全員を表示→選んで印刷。
+// 遅参者はチェックを外して後で個別印刷する。
 const groupLoading = ref(false)
 const groupError = ref('')
 const groupName = ref('')
@@ -292,15 +291,15 @@ async function doPrint(m: SearchMatch) {
   }
 }
 
-// メンバー1人（受付番号 or 氏名）からグループ全員を検索し、チェック一覧表示（2026-12-29 代表者受付）
-async function loadGroup() {
+// 検索結果のメンバー1人（受付番号）からグループ全員を取得し、チェック一覧表示（2026-12-29 代表者受付）
+async function loadGroupFor(identifier: string) {
   if (!selectedEvent.value) {
     groupError.value = 'まずイベントを選んでください'
     return
   }
-  const q = groupQuery.value.trim()
+  const q = identifier.trim()
   if (!q) {
-    groupError.value = 'メンバーの受付番号または氏名を入力してください'
+    groupError.value = 'メンバーの受付番号が不明です'
     return
   }
   groupLoading.value = true
@@ -376,8 +375,7 @@ watch(selectedEvent, (ev) => {
     activeFilters.value = [] // イベント切り替え時はチップ選択もクリア
     searchResults.value = []
     searchError.value = ''
-    // グループタブの状態もイベント切り替え時はクリア（2026-12-29）
-    groupQuery.value = ''
+    // グループ印刷の状態もイベント切り替え時はクリア（2026-12-29）
     groupName.value = ''
     groupMembers.value = []
     groupSelected.value = []
@@ -396,7 +394,6 @@ onMounted(async () => {
   if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
     selectedEvent.value = String(qe)
     if (qt === 'new') activeTab.value = 'new'
-    else if (qt === 'group') activeTab.value = 'group'
   }
 })
 </script>
@@ -405,9 +402,9 @@ onMounted(async () => {
   <div class="mx-auto max-w-2xl">
     <h1 class="mb-1 text-xl font-semibold">受付 — 当日受付コンソール</h1>
     <p class="mb-4 text-xs text-gray-600">
-      参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を、
+      参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
+      ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
       <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
-      <strong>グループで印刷</strong>は代表者が来たとき、メンバー1人を特定してグループ全員をまとめて印刷します。
     </p>
 
     <!-- 共通: イベント＋窓口（両タブで使用） -->
@@ -439,9 +436,6 @@ onMounted(async () => {
       </button>
       <button class="btn flex-1" :class="activeTab === 'new' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'new'">
         新規登録
-      </button>
-      <button class="btn flex-1" :class="activeTab === 'group' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'group'">
-        グループで印刷
       </button>
     </div>
 
@@ -536,6 +530,13 @@ onMounted(async () => {
                 :disabled="printing || !m.number"
                 @click="doPrint(m)"
               >印刷</button>
+              <!-- 代表者受付（2026-12-29）: この人のグループ全員をチェック表示→選んで印刷 -->
+              <button
+                v-if="m.number"
+                class="btn py-1 px-2 text-[11px]"
+                :disabled="groupLoading || !m.number"
+                @click="loadGroupFor(m.number)"
+              >グループを印刷</button>
             </span>
           </div>
         </div>
@@ -553,6 +554,51 @@ onMounted(async () => {
       </div>
       <p v-else-if="!searching && !searchError" class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
       </div>
+
+      <!-- グループ印刷パネル（2026-12-29 代表者受付）: 検索結果の「グループを印刷」で表示。
+           メンバー1人を起点にグループ全員をチェック表示→選んで印刷。遅参者は外して後で個別印刷。 -->
+      <template v-if="groupMembers.length || groupLoading || groupError">
+        <p v-if="groupLoading" class="mt-2 text-xs text-gray-500">
+          <span class="spinner mr-1" aria-hidden="true" />グループを取得中…
+        </p>
+        <p v-else-if="groupError" class="mt-2 text-xs text-red-700">{{ groupError }}</p>
+        <template v-else-if="groupMembers.length">
+          <p class="mt-2 text-xs text-gray-600">
+            グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
+            <span v-if="groupSelected.length" class="ml-2 text-gray-500">（{{ groupSelected.length }} 名を選択中）</span>
+          </p>
+          <div class="mt-2 flex flex-col gap-2">
+            <div
+              v-for="m in groupMembers"
+              :key="m.number"
+              class="rounded border p-2"
+              :class="groupSelected.includes(m.number) ? 'border-blue-300 bg-blue-50' : 'border-gray-200'"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <label class="flex items-center gap-1 text-xs text-gray-800">
+                  <input type="checkbox" :value="m.number" v-model="groupSelected" :disabled="!m.number" />
+                  <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
+                  <span
+                    v-for="(v, k) in m.fields"
+                    :key="k"
+                    class="ml-2 inline-flex items-baseline gap-1"
+                  >
+                    <span class="text-[10px] text-gray-400">{{ k }}</span>
+                    <span class="font-semibold text-gray-900">{{ v }}</span>
+                  </span>
+                </label>
+                <span
+                  v-if="m.printed"
+                  class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
+                >印刷済み ✓</span>
+              </div>
+            </div>
+          </div>
+          <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup">
+            <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
+          </button>
+        </template>
+      </template>
     </div>
 
     <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29） -->
@@ -580,64 +626,5 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- タブ3: グループで印刷（2026-12-29 代表者受付: メンバー1人 → グループ全員をまとめて印刷）。
-         代表者でなくともメンバー（同伴者）が来れば同じ。遅参者はチェックを外して後で個別印刷。 -->
-    <div v-if="activeTab === 'group'" class="card">
-      <p class="mb-2 text-xs text-gray-600">
-        代表者（または同伴者）が受付にらっしゃたら、<strong>メンバー1人</strong>（受付番号または氏名）を特定して
-        グループ全員をまとめて印刷します。遅れてくる方は<strong>チェックを外し</strong>、到着時に個別印刷できます。
-      </p>
-
-      <label class="field-label">メンバー（受付番号または氏名）</label>
-      <div class="flex gap-2">
-        <input v-model="groupQuery" class="field-input flex-1" placeholder="例: 042 ／ 山田" @keydown.enter.prevent="loadGroup" />
-        <button class="btn" :disabled="groupLoading || !selectedEvent" @click="loadGroup">グループを見る</button>
-      </div>
-
-      <p v-if="groupLoading" class="mt-2 text-xs text-gray-500">
-        <span class="spinner mr-1" aria-hidden="true" />グループを検索中…
-      </p>
-      <p v-else-if="groupError" class="mt-2 text-xs text-red-700">{{ groupError }}</p>
-
-      <template v-else-if="groupMembers.length">
-        <p class="mt-2 text-xs text-gray-600">
-          グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
-          <span v-if="groupSelected.length" class="ml-2 text-gray-500">（{{ groupSelected.length }} 名を選択中）</span>
-        </p>
-        <div class="mt-2 flex flex-col gap-2">
-          <div
-            v-for="m in groupMembers"
-            :key="m.number"
-            class="rounded border p-2"
-            :class="groupSelected.includes(m.number) ? 'border-blue-300 bg-blue-50' : 'border-gray-200'"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <label class="flex items-center gap-1 text-xs text-gray-800">
-                <input type="checkbox" :value="m.number" v-model="groupSelected" :disabled="!m.number" />
-                <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
-                <span
-                  v-for="(v, k) in m.fields"
-                  :key="k"
-                  class="ml-2 inline-flex items-baseline gap-1"
-                >
-                  <span class="text-[10px] text-gray-400">{{ k }}</span>
-                  <span class="font-semibold text-gray-900">{{ v }}</span>
-                </span>
-              </label>
-              <span
-                v-if="m.printed"
-                class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
-              >印刷済み ✓</span>
-            </div>
-          </div>
-        </div>
-        <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup">
-          <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
-        </button>
-      </template>
-      <p v-else-if="selectedEvent && groupQuery.trim() && !groupLoading && !groupError" class="mt-2 text-xs text-gray-500">
-        該当するメンバーがいないか、グループ列が未設定の可能性があります。受付番号／氏名と MAPPER の「グループ列」をご確認ください。
-      </p>
-    </div>
   </div>
 </template>
