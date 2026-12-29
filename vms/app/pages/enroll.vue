@@ -222,6 +222,29 @@ function clearFilters() {
   runSearch()
 }
 
+// 「新規登録」タブへ切り替えるとき、選択中のカテゴリチップをフォームへ引き継ぐ（2026-12-29）。
+// 「探して見つからなかった → じゃあ新規登録」の流れで、検索中に選んだチップ値（カテゴリ・所属など）を
+// 新規登録フォームの該当列（filterColumns）に再利用し、再入力を省く。
+// （フリーキーワードは引き継がない — 検索断片であり特定列に対応しないため。）
+function carryChipsToForm() {
+  if (!categories.value || !currentHeaders.length) return
+  let carried = 0
+  for (const col of categories.value.columns) {
+    const selected = (categories.value.values[col] ?? []).filter((v) => activeFilters.value.includes(v))
+    const first = selected[0]
+    if (first !== undefined && currentHeaders.includes(col)) {
+      formValues.value[col] = first
+      carried++
+    }
+  }
+  if (carried > 0) toast(`チップ${carried}件を新規登録フォームに引き継ぎました`, true)
+}
+
+// 「新規登録」タブへの切替でチップを引き継ぐ
+watch(activeTab, (tab) => {
+  if (tab === 'new') carryChipsToForm()
+})
+
 // 結果をタップして印刷（checkin: 番号照合 → 二重防止 → 受付ログ → 印刷キュー）
 async function doPrint(m: SearchMatch) {
   if (!selectedEvent.value || !m.number) return
@@ -405,6 +428,7 @@ onMounted(async () => {
       </div>
       <p v-else-if="!searching && !searchError && searchQuery.trim()" class="mt-2 text-xs text-gray-500">
         該当する参加者が見つかりません。別の言い方（番号・名前の一部・所属）で試してください。
+        <span v-if="activeFilters.length">「新規登録」タブに切り替えると、選択中のチップがフォームに引き継がれます。</span>
       </p>
       <p v-else class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
     </div>
