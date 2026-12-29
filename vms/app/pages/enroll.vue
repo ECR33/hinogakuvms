@@ -267,18 +267,20 @@ watch(activeTab, (tab) => {
   if (tab === 'new') carryChipsToForm()
 })
 
-// 結果をタップして印刷（checkin: 番号照合 → 二重防止 → 受付ログ → 印刷キュー）
-async function doPrint(m: SearchMatch) {
+// 結果をタップして印刷（checkin: 番号照合 → 二重防止 → 受付ログ → 印刷キュー）。
+// reprint（意図的な再印刷・2026-12-30）: 二重防止を回避して印刷キューへ再投入。ログは「reprint」と記録。
+async function doPrint(m: SearchMatch, reprint = false) {
   if (!selectedEvent.value || !m.number) return
   printing.value = true
   try {
     const j = await $fetch<{ status?: string; message?: string; number?: string }>('/api/checkin', {
       method: 'POST',
-      body: { eventId: selectedEvent.value, number: m.number, window: windowNo.value.trim() },
+      body: { eventId: selectedEvent.value, number: m.number, window: windowNo.value.trim(), reprint },
     })
     if (j.status === 'recorded') {
       if (!printedNumbers.value.includes(m.number)) printedNumbers.value = [...printedNumbers.value, m.number]
-      toast(`印刷キュー投入: 受付番号 ${j.number ?? m.number}${j.message ? `（${j.message}）` : ''}`, true)
+      const label = reprint ? '再印刷' : '印刷キュー投入'
+      toast(`${label}: 受付番号 ${j.number ?? m.number}${j.message ? `（${j.message}）` : ''}`, true)
     } else if (j.status === 'done') {
       toast(`記録済みです: ${j.message ?? '印刷済みです'}`, false)
     } else {
@@ -532,7 +534,15 @@ onMounted(async () => {
                 v-if="printedNumbers.includes(m.number)"
                 class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
               >印刷済み ✓</span>
+              <!-- 印刷済み →「再印刷」（意図的な再発行・2026-12-30）: 二重防止を回避して印刷キューへ再投入 -->
               <button
+                v-if="printedNumbers.includes(m.number)"
+                class="btn py-1 px-2 text-[11px]"
+                :disabled="printing || !m.number"
+                @click="doPrint(m, true)"
+              >再印刷</button>
+              <button
+                v-else
                 class="btn py-1 px-2 text-[11px]"
                 :disabled="printing || !m.number"
                 @click="doPrint(m)"
