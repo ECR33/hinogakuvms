@@ -799,7 +799,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return Response.json({ query: q, filters, matches: out });
     }
 
-    // GET /api/event/:eventId/group?q=<メンバーの番号 or 氏名> — グループ（同伴者まとめ）全員の一笔查找。
+    // GET /api/event/:eventId/group?q=<メンバーの番号 or 氏名> — グループ（同伴者まとめ）全員の検索。
     // 代表者受付用（2026-12-29）: メンバー1人を起点に groupColumn 同一値の全員を返す。
     // hinotike スキャン・vms 受付の両方から直結（scan JWT または 役員/HUB_TOKEN を受理・isScanPath）。
     const groupMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/group$/);
