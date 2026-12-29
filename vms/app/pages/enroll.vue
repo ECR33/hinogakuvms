@@ -324,8 +324,9 @@ async function loadGroupFor(identifier: string) {
   }
 }
 
-// 選択中のグループメンバーを印刷（checkin を1人ずつ・冪等・印刷済みは done が返る）
-async function printGroup() {
+// 選択中のグループメンバーを印刷（checkin を1人ずつ・冪等・印刷済みは done が返る）。
+// reprint（2026-12-30）: 冪等判定を回避して印刷キューへ再投入（意図的な再印刷・ログは「reprint」）。
+async function printGroup(reprint = false) {
   if (!selectedEvent.value || groupSelected.value.length === 0) return
   groupPrinting.value = true
   let recorded = 0
@@ -337,7 +338,7 @@ async function printGroup() {
       try {
         const j = await $fetch<{ status?: string; number?: string }>('/api/checkin', {
           method: 'POST',
-          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim() },
+          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim(), reprint },
         })
         if (j.status === 'recorded') {
           recorded++
@@ -357,7 +358,8 @@ async function printGroup() {
     if (recorded) parts.push(`${recorded}件 印刷キュー投入`)
     if (done) parts.push(`${done}件 記録済み`)
     if (failed) parts.push(`${failed}件 失敗${failedNumbers.length ? `（${failedNumbers.join('・')}）` : ''}`)
-    toast(`グループ印刷: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
+    const prefix = reprint ? 'グループ再印刷' : 'グループ印刷'
+    toast(`${prefix}: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
     await loadPrinted() // 印刷済みバッジを更新
     // 印刷が完了したらグループパネルを閉じる（残って「作業未完」に見えるのを防ぐ・2026-12-29）。
     // 失敗があった時だけパネルを残し、その分やり直せるようにする。
@@ -371,6 +373,18 @@ async function printGroup() {
   } finally {
     groupPrinting.value = false
   }
+}
+
+// グループパネルの選択トグル（2026-12-30）: 複数人選択（再印刷・あとから印刷）の工数を削減。
+function selectAllGroup() {
+  groupSelected.value = groupMembers.value.map((m) => m.number).filter(Boolean)
+}
+function clearGroupSelection() {
+  groupSelected.value = []
+}
+function invertGroupSelection() {
+  const all = groupMembers.value.map((m) => m.number).filter(Boolean)
+  groupSelected.value = all.filter((n) => !groupSelected.value.includes(n))
 }
 
 // イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
@@ -584,6 +598,12 @@ onMounted(async () => {
             グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
             <span v-if="groupSelected.length" class="ml-2 text-gray-500">（{{ groupSelected.length }} 名を選択中）</span>
           </p>
+          <!-- 選択トグル（2026-12-30）: 複数人選択（再印刷・あとから印刷）の工数削減 -->
+          <div class="mt-1 flex gap-2">
+            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="selectAllGroup">全チェック</button>
+            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="clearGroupSelection">チェック解除</button>
+            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="invertGroupSelection">反転</button>
+          </div>
           <div class="mt-2 flex flex-col gap-2">
             <div
               v-for="m in groupMembers"
@@ -611,8 +631,12 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup">
+          <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup()">
             <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
+          </button>
+          <!-- 意図的な再印刷（2026-12-30）: 冪等判定を回避して印刷キューへ再投入（ログは「reprint」） -->
+          <button class="btn mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup(true)">
+            <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を再印刷（{{ groupSelected.length }} 名）
           </button>
         </template>
       </template>
