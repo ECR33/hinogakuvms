@@ -258,6 +258,9 @@ export interface LedgerMapping {
   /** 受付画面の絞り込み列名（カテゴリ・所属など）— hub が distinct 値を候補チップとして返す。
    *  空＝チップなし（typeahead・番号 direct 入力のみで足りる場合） */
   filterColumns: string[];
+  /** グループ（同伴者まとめ）列名 — 同一値の行が1グループ。代表者受付で「メンバー1人 →
+   *  グループ全員」を引くために使う（2026-12-29）。空＝グループ機能なし（/group は 400） */
+  groupColumn: string;
   /** 印刷する券面デザインの id（設定タブ print_design・P3 2026-12-27）。
    *  未設定＝RUNNER 既定のデザインを使う（HUB は job に design を同梱しない） */
   printDesign?: string;
@@ -331,6 +334,8 @@ export async function readMapping(
         printColumns: splitList(kv.print_columns ?? ""),
         // 受付画面の絞り込み列（カテゴリ・所属など）: 空配列＝チップなし
         filterColumns: splitList(kv.filter_columns ?? ""),
+        // グループ（同伴者まとめ）列（2026-12-29）: 空＝グループ機能有効なし
+        groupColumn: kv.group_column?.trim() ?? "",
         // 券面デザイン選択（P3・2026-12-27）: 空・未設定は undefined（RUNNER 既定）
         printDesign: kv.print_design?.trim() || undefined,
       };
@@ -345,7 +350,7 @@ export async function writeMapping(
   m: LedgerMapping,
 ): Promise<void> {
   await ensureSheet(sa, spreadsheetId, MAPPING_SHEET);
-  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B8`, [
+  await updateValues(sa, spreadsheetId, `${MAPPING_SHEET}!A1:B9`, [
     ["key", "value"],
     ["sheet_name", m.sheetName],
     ["number_column", m.numberColumn],
@@ -356,6 +361,8 @@ export async function writeMapping(
     ["filter_columns", m.filterColumns.join(",")],
     // 券面デザイン選択（P3・2026-12-27）: 未設定なら空欄（RUNNER 既定）
     ["print_design", m.printDesign ?? ""],
+    // グループ（同伴者まとめ）列（2026-12-29）: 未設定なら空欄（グループ機能なし）
+    ["group_column", m.groupColumn ?? ""],
   ]);
   // 書き込んだらキャッシュは無効化（同一 isolate 内の次の read で最新を読む）
   mappingCache.delete(spreadsheetId);
@@ -813,6 +820,72 @@ export async function searchParticipants(
     if (out.length >= 20) break;
   }
   return out;
+}
+
+/** メンバー1人（受付番号 or 氏名断片）を起点に、そのグループ（groupColumn 同一値）の全員を返す。
+ *  代表者受付用（2026-12-29）: 同伴者まとめを「メンバー1人特定 → グループ全員」で可能にする。
+ *  番号完全一致を優先。だめなら表示/番号/キー/絞り込み/グループ列の部分一致（searchParticipants と同じ対象）。
+ *  グループ列未設定は呼び出し側（index.ts）で 400。該当者不在・グループ値空は null。 */
+export async function findGroupMembers(
+  sa: ServiceAccount,
+  spreadsheetId: string,
+  mapping: LedgerMapping,
+  identifier: string,
+): Promise<{ group: string; members: { number: string; fields: Record<string, string> }[] } | null> {
+  const { headers, rows } = await readSheetRows(sa, spreadsheetId, mapping);
+  const numIdx = headers.indexOf(mapping.numberColumn);
+  if (numIdx < 0) {
+    throw new LedgerError(
+      `番号列 '${mapping.numberColumn}' が '${mapping.sheetName}' のヘッダーに見当たりません（MAPPER の設定を確認）`,
+      400,
+    );
+  }
+  const grpIdx = headers.indexOf(mapping.groupColumn);
+  if (grpIdx < 0) {
+    throw new LedgerError(
+      `グループ列 '${mapping.groupColumn}' が '${mapping.sheetName}' のヘッダーに見当たりません（MAPPER の設定を確認）`,
+      400,
+    );
+  }
+  const target = identifier.trim();
+  if (!target) return null;
+  // ① 番号完全一致（QR スキャンの番号・直接入力の番号を最優先）
+  let seed = -1;
+  for (let i = 0; i < rows.length; i++) {
+    if ((rows[i][numIdx] ?? "").trim() === target) {
+      seed = i;
+      break;
+    }
+  }
+  // ② 部分一致（番号で引けなかったとき: 氏名断片など。searchParticipants と同じ検索対象）
+  if (seed < 0) {
+    const q = target.toLowerCase();
+    const cols = [...new Set([...mapping.displayColumns, mapping.numberColumn, mapping.keyColumn, ...mapping.filterColumns, mapping.groupColumn])]
+      .map((c) => headers.indexOf(c))
+      .filter((i) => i >= 0);
+    for (let i = 0; i < rows.length; i++) {
+      if (cols.some((ci) => (rows[i][ci] ?? "").toLowerCase().includes(q))) {
+        seed = i;
+        break;
+      }
+    }
+  }
+  if (seed < 0) return null; // 該当者なし
+  const group = (rows[seed][grpIdx] ?? "").trim();
+  if (!group) return null; // そのメンバーはグループ未所属（グループ列が空）
+  // 同じグループ値（完全一致・trim 済み）の全員を返す
+  const fieldCols = [...new Set([...mapping.displayColumns, ...mapping.printColumns])];
+  const members: { number: string; fields: Record<string, string> }[] = [];
+  for (const row of rows) {
+    if ((row[grpIdx] ?? "").trim() !== group) continue;
+    const fields: Record<string, string> = {};
+    for (const col of fieldCols) {
+      const i = headers.indexOf(col);
+      if (i >= 0) fields[col] = row[i] ?? "";
+    }
+    members.push({ number: (row[numIdx] ?? "").trim(), fields });
+  }
+  return { group, members };
 }
 
 /** 受付画面の絞り込み（ narrowed ）候補: filterColumns（カテゴリ・所属など）の distinct 値を返す。

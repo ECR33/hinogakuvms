@@ -47,6 +47,7 @@ import {
   findParticipantByNumber,
   searchParticipants,
   readFilterValues,
+  findGroupMembers,
   readDesigns,
   writeDesign,
   deleteDesign,
@@ -341,7 +342,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     //   許可 Origin には応答ヘッダーを付ける（RUNNER は Origin を送らないので無影響）
     const isEventPath = url.pathname.startsWith("/api/event/");
     const isEnrollPath = /^\/api\/event\/[^/]+\/enroll$/.test(url.pathname);
-    const isScanPath = /^\/api\/event\/[^/]+\/(checkin|search)$/.test(url.pathname);
+    const isScanPath = /^\/api\/event\/[^/]+\/(checkin|search|group)$/.test(url.pathname);
     if (isEventPath && request.method === "OPTIONS") {
       // preflight は認証ヘッダーを運ばないため、Origin 許可の確認だけ行って返す
       const origin = scanCorsOrigin(env, request);
@@ -510,7 +511,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!m || typeof m.sheetName !== "string" || typeof m.numberColumn !== "string" ||
           m.sheetName.trim() === "" || m.numberColumn.trim() === "") {
         return Response.json(
-          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns?, filterColumns?, printDesign? } が必要です" },
+          { error: "mapping は { sheetName, numberColumn, keyColumn?, displayColumns?, printColumns?, filterColumns?, groupColumn?, printDesign? } が必要です" },
           { status: 400 },
         );
       }
@@ -522,6 +523,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
         printColumns: Array.isArray(m.printColumns) ? m.printColumns.map((x) => String(x).trim()).filter(Boolean) : [],
         // 受付画面の絞り込み列（カテゴリ・所属など）: 空は空配列として正規化（チップなし）
         filterColumns: Array.isArray(m.filterColumns) ? m.filterColumns.map((x) => String(x).trim()).filter(Boolean) : [],
+        // グループ（同伴者まとめ）列（2026-12-29）: 空は空文字として正規化（グループ機能なし）
+        groupColumn: typeof m.groupColumn === "string" ? m.groupColumn.trim() : "",
         // 券面デザイン選択（P3・2026-12-27）: 空文字は未設定（RUNNER 既定）として正規化
         printDesign: typeof m.printDesign === "string" && m.printDesign.trim() !== "" ? m.printDesign.trim() : undefined,
       };
@@ -794,6 +797,38 @@ async function handle(request: Request, env: Env): Promise<Response> {
         return { number: nIdx >= 0 ? (row[nIdx] ?? "") : "", fields: rec };
       });
       return Response.json({ query: q, filters, matches: out });
+    }
+
+    // GET /api/event/:eventId/group?q=<メンバーの番号 or 氏名> — グループ（同伴者まとめ）全員の一笔查找。
+    // 代表者受付用（2026-12-29）: メンバー1人を起点に groupColumn 同一値の全員を返す。
+    // hinotike スキャン・vms 受付の両方から直結（scan JWT または 役員/HUB_TOKEN を受理・isScanPath）。
+    const groupMatch = url.pathname.match(/^\/api\/event\/([^/]+)\/group$/);
+    if (groupMatch && request.method === "GET") {
+      const eventId = groupMatch[1];
+      const sa = serviceAccount(env);
+      if (!sa) return Response.json({ error: "LEDGER not configured" }, { status: 503 });
+      const ledgerId = await resolveLedgerId(env, sa, eventId);
+      if (!ledgerId) return Response.json({ error: `イベント '${eventId}' を解決できません` }, { status: 503 });
+      const mapping = await readMapping(sa, ledgerId);
+      if (!mapping) return Response.json({ error: "マッピング未設定です。/mapper で列割当をしてください" }, { status: 503 });
+      if (!mapping.groupColumn) {
+        return Response.json(
+          { error: "グループ列が未設定です。MAPPER で「グループ列」を指定してください（同伴者まとめ受付には必要）" },
+          { status: 400 },
+        );
+      }
+      const q = url.searchParams.get("q") ?? "";
+      const result = await findGroupMembers(sa, ledgerId, mapping, q);
+      if (!result) {
+        return Response.json({ error: `「${q}」に一致する参加者、またはそのグループが見つかりません` }, { status: 404 });
+      }
+      // 印刷済み状態（DO #seen 冪等キャッシュ）を付与し、UI の「印刷済み」表示に使う
+      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
+      const seenRes = await stub.fetch(new Request("https://do.internal/seen-list"));
+      const seenData = (await seenRes.json()) as { ids?: string[] };
+      const seen = new Set(seenData.ids ?? []);
+      const members = result.members.map((m) => ({ ...m, printed: seen.has(m.number) }));
+      return Response.json({ group: result.group, members });
     }
 
     // POST /api/event/:eventId/enroll — 当日登録（M6）
