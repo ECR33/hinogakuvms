@@ -146,6 +146,8 @@ const printing = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 function onSearchInput() {
   if (searchTimer) clearTimeout(searchTimer)
+  // debounce 待ち中も「検索中」を即時表示（検索実行前に「見つかりません」＋ボタンが一瞬出るのを防止）
+  searching.value = true
   searchTimer = setTimeout(runSearch, 300)
 }
 
@@ -161,6 +163,7 @@ function clearSearch() {
 
 async function runSearch() {
   if (!selectedEvent.value) {
+    searching.value = false // onSearchInput が true にしていた場合はこちらも戻す（スピナー残留防止）
     searchResults.value = []
     searchError.value = ''
     return
@@ -227,12 +230,12 @@ function clearFilters() {
 // 新規登録フォームの該当列（filterColumns）に再利用し、再入力を省く。
 // （フリーキーワードは引き継がない — 検索断片であり特定列に対応しないため。）
 function carryChipsToForm() {
-  if (!categories.value || !currentHeaders.length) return
+  if (!categories.value || !currentHeaders.value.length) return
   let carried = 0
   for (const col of categories.value.columns) {
     const selected = (categories.value.values[col] ?? []).filter((v) => activeFilters.value.includes(v))
     const first = selected[0]
-    if (first !== undefined && currentHeaders.includes(col)) {
+    if (first !== undefined && currentHeaders.value.includes(col)) {
       formValues.value[col] = first
       carried++
     }
@@ -426,11 +429,18 @@ onMounted(async () => {
           </div>
         </div>
       </div>
-      <p v-else-if="!searching && !searchError && searchQuery.trim()" class="mt-2 text-xs text-gray-500">
-        該当する参加者が見つかりません。別の言い方（番号・名前の一部・所属）で試してください。
-        <span v-if="activeFilters.length">「新規登録」タブに切り替えると、選択中のチップがフォームに引き継がれます。</span>
-      </p>
-      <p v-else class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
+      <!-- ヒットなし: 「見つかりません」＋「新規登録」ボタン（ヒット時の印刷ボタンと並ぶ流れ・2026-12-29）。
+           クリックで新規登録タブへ＝選択中チップは carryChipsToForm がフォームへ引き継ぐ -->
+      <div v-else-if="!searching && !searchError && (searchQuery.trim() || activeFilters.length)" class="mt-2">
+        <p class="text-xs text-gray-500">
+          該当する参加者が見つかりません。別の言い方（番号・名前の一部・所属）で試してください。
+        </p>
+        <button class="btn mt-1 text-left" @click="activeTab = 'new'">新規登録へ</button>
+        <p v-if="activeFilters.length" class="mt-1 text-[10px] text-gray-400">
+          選択中のチップは新規登録フォームに引き継がれます。
+        </p>
+      </div>
+      <p v-else-if="!searching && !searchError" class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
     </div>
 
     <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29） -->
