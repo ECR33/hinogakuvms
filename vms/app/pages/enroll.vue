@@ -51,6 +51,52 @@ function saveWindow() {
 // 変更時に自動保存（端末単位で永続・一度設定すれば再入力不要）
 watch(windowNo, () => saveWindow())
 
+// イベント選択の永続化（2026-12-30・受付開始フロー刷新）: 端末単位（localStorage）に
+// 前回開始したイベントを remembered。再表示時は「イベント選択済みの状態」で受付画面を開く。
+// 「イベントを変更」で選択画面（準備画面）へ戻せる。
+const EVENT_STORAGE_KEY = 'vms-event'
+function loadSavedEvent(): string {
+  try {
+    return localStorage.getItem(EVENT_STORAGE_KEY) ?? ''
+  } catch {
+    return '' // localStorage 不可（SSR・プライバシーモード等）は無視
+  }
+}
+function saveEvent(code: string) {
+  try {
+    localStorage.setItem(EVENT_STORAGE_KEY, code)
+  } catch {
+    /* 無視 */
+  }
+}
+
+// 選択画面でイベントをタップ → 受付開始（窓口は「始める前に一度だけ設定する」
+// 位置づけのため、未設定なら開始をブロックして促す・2026-12-30）。
+function onEventPick(code: string) {
+  if (!windowNo.value.trim()) {
+    toast('先に窓口を設定してください（一度で十分・端末に保存されます）', false)
+    return
+  }
+  selectedEvent.value = code
+  saveEvent(code)
+}
+
+// 「イベントを変更」: 保存済みイベントを消して選択画面へ戻る（受付中の状態は破棄されない
+// → 新しいイベントを選ぶと watch がフォーム・チップ・バッジを自動でロードし直す）。
+function changeEvent() {
+  try {
+    localStorage.removeItem(EVENT_STORAGE_KEY)
+  } catch {
+    /* 無視 */
+  }
+  selectedEvent.value = ''
+}
+
+// 選択中イベントの表示名（code — title）。選択画面のボタン・コンソール見出しで共用。
+function eventTitle(code: string): string {
+  return catalogEntries.value.find((e) => e.eventCode === code)?.title ?? ''
+}
+
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
@@ -407,16 +453,26 @@ watch(selectedEvent, (ev) => {
 })
 
 const route = useRoute()
-// ?event=<code> でイベント事前選択。watch(selectedEvent) が発火し
-// フォーム・カテゴリチップ・印刷済みバッジを自動読み込む（?tab=new なら新規登録タブも選択）。
+// 受付開始の優先順位（2026-12-30 フロー刷新）:
+//  1) ?event=<code>（事前選択・有効ならそのまま開始）
+//  2) 端末に保存済みの前回イベント（catalog に存在すれば自動復元＝イベント選択済みのまま開く）
+//  3) どちらもない → 「どのイベントの受付を始めるか」選択画面を表示（窓口設定もここで行う）
+// watch(selectedEvent) が発火し、フォーム・カテゴリチップ・印刷済みバッジを自動読み込む。
 onMounted(async () => {
   loadWindow() // 端末に保存済みの窓口（counter）を復元（2026-12-29）
   await loadCatalog()
   const qe = route.query.event
   const qt = route.query.tab
-  if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
+  const valid = (code: string) => catalogEntries.value.some((e) => e.eventCode === code)
+  if (qe && valid(String(qe))) {
     selectedEvent.value = String(qe)
+    saveEvent(String(qe)) // ?event でも端末の記憶を最新に寄せる
     if (qt === 'new') activeTab.value = 'new'
+    return
+  }
+  const saved = loadSavedEvent()
+  if (saved && valid(saved)) {
+    selectedEvent.value = saved
   }
 })
 </script>
@@ -430,25 +486,59 @@ onMounted(async () => {
       <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
     </p>
 
-    <!-- 共通: イベント＋窓口（両タブで使用） -->
-    <div class="card mb-4">
-      <label class="field-label">イベント（catalog）</label>
-      <select v-model="selectedEvent" class="field-input">
-        <option value="" disabled>選択してください</option>
-        <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
-        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">
-          {{ e.eventCode }}{{ e.title ? ` — ${e.title}` : '' }}
-        </option>
-      </select>
-      <div class="mt-2 flex flex-wrap items-end gap-2">
+    <!-- 受付開始フロー（2026-12-30 刷新）:
+         イベント未確定のときだけ「どのイベントの受付を始めるか」選択画面を出す。
+         窓口（counter）は「始める前に一度だけ設定する」位置づけ（端末保存・以降は非表示）。
+         イベント未設定で開いたとき＝この画面、確定後＝コンソール（下のヘッダー）。 -->
+    <div v-if="!selectedEvent" class="card mb-4">
+      <p class="mb-2 text-xs text-gray-600">
+        <strong>どのイベントの受付を始めるか</strong>選んでください。選ぶと受付コンソールが開きます。
+      </p>
+      <label class="field-label">窓口番号（始める前に一度だけ設定・端末に保存されます）</label>
+      <input v-model="windowNo" class="field-input w-28" placeholder="例: 1 / A / 西口" maxlength="10" />
+      <p class="mt-1 text-[10px] text-gray-400">
+        実名は禁止・短く。設定後は受付中も入力欄は出ず、画面上部に窓口番号が常に表示されます。
+      </p>
+      <div v-if="loadingList" class="mt-3 text-xs text-gray-500">
+        <span class="spinner mr-1" aria-hidden="true" />catalog を読み込み中…
+      </div>
+      <div v-else class="mt-3 flex flex-col gap-2">
+        <button
+          v-for="e in catalogEntries"
+          :key="e.eventCode"
+          class="btn text-left"
+          @click="onEventPick(e.eventCode)"
+        >
+          <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
+          <span class="font-semibold">{{ e.eventCode }}</span
+          >{{ e.title ? ` — ${e.title}` : '' }}
+        </button>
+        <p v-if="!catalogEntries.length" class="text-xs text-gray-500">
+          catalog にイベント行がありません。
+          <button class="btn" @click="loadCatalog">再読み込み</button>
+        </p>
+      </div>
+    </div>
+
+    <!-- コンソールヘッダー（イベント確定後）: 受付中のイベント＋窓口番号バッジ（常時表示）＋変更。
+         窓口は設定済みのため入力欄は出さない（印刷物回収時に窓口番号で照合するため常時表示）。 -->
+    <div v-else class="card mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div>
-          <label class="field-label">窓口</label>
-          <input v-model="windowNo" class="field-input w-28" placeholder="例: 1 / A / 西口" maxlength="10" />
-          <p class="mt-1 text-[10px] text-gray-400">端末に保存されます（次回は再入力不要）・実名は禁止・短く</p>
+          <p class="text-[10px] text-gray-400">受付中</p>
+          <p class="text-sm font-semibold text-gray-800">
+            {{ selectedEvent }}{{ eventTitle(selectedEvent) ? ` — ${eventTitle(selectedEvent)}` : '' }}
+          </p>
         </div>
-        <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn">
-          対象名簿シートを開く ↗
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="rounded bg-indigo-600 px-2 py-1 text-sm font-semibold text-white">
+            窓口 {{ windowNo || '—' }}
+          </span>
+          <button class="btn" @click="changeEvent">イベントを変更</button>
+          <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn">
+            対象名簿シートを開く ↗
+          </a>
+        </div>
       </div>
     </div>
 
@@ -658,7 +748,7 @@ onMounted(async () => {
         <p class="mb-2 text-xs text-gray-500">
           {{ selectedEvent
             ? 'フォームを読み込めませんでした。再読み込みできます。'
-            : '上のイベントを選ぶとフォームが自動で読み込まれます（名簿の列に基づく入力欄が出ます・窓口は上の共通セクション）。' }}
+            : 'イベントを選ぶとフォームが自動で読み込まれます（名簿の列に基づく入力欄が出ます・窓口番号は画面上部に表示）。' }}
         </p>
         <button v-if="selectedEvent" class="btn" @click="loadEvent">再読み込み</button>
       </div>
