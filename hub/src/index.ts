@@ -825,12 +825,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
       if (!result) {
         return Response.json({ error: `「${q}」に一致する参加者、またはそのグループが見つかりません` }, { status: 404 });
       }
-      // 印刷済み状態（DO #seen 冪等キャッシュ）を付与し、UI の「印刷済み」表示に使う
-      const stub = env.EVENT_ROOM.get(env.EVENT_ROOM.idFromName(eventId));
-      const seenRes = await stub.fetch(new Request("https://do.internal/seen-list"));
-      const seenData = (await seenRes.json()) as { ids?: string[] };
-      const seen = new Set(seenData.ids ?? []);
-      const members = result.members.map((m) => ({ ...m, printed: seen.has(m.number) }));
+      // 印刷済み状態を付与。正は受付ログ（永続）。DO #seen キャッシュは再起動で消えるためログ基準にする（2026-12-30）。
+      const printedSet = new Set(await readCheckinNumbers(sa, ledgerId));
+      const members = result.members.map((m) => ({ ...m, printed: printedSet.has(m.number) }));
       return Response.json({ group: result.group, members });
     }
 
