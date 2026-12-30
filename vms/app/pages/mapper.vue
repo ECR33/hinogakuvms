@@ -24,6 +24,10 @@ const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
 const loadingEvent = ref(false)
 const { toast } = useToast()
+// ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
+// 説明は ? パネルへ、対象名簿シートを開くは ⋯ メニューへ退避。
+const helpOpen = ref(false)
+const menuOpen = ref(false)
 
 const selectedEvent = ref('')
 // 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）
@@ -175,10 +179,45 @@ onMounted(async () => {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <h1 class="mb-1 text-xl font-semibold">MAPPER — 列割当</h1>
-    <p class="mb-4 text-xs text-gray-600">
-      catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
-    </p>
+    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明は ?（ヘルプ）へ、
+         対象名簿シートを開くは ⋯ メニューへ退避。本体はイベント選択＋列割当フォーム。 -->
+    <div class="mb-4 flex items-start justify-between gap-x-3">
+      <h1 class="text-xl font-semibold text-gray-900">MAPPER — 列割当</h1>
+      <div class="flex shrink-0 gap-1">
+        <button
+          class="btn px-2 py-1"
+          :aria-expanded="menuOpen"
+          title="補助操作（名簿シート）"
+          @click="menuOpen = !menuOpen"
+        >⋯</button>
+        <button
+          class="btn px-2 py-1"
+          :aria-expanded="helpOpen"
+          title="使い方の説明"
+          @click="helpOpen = !helpOpen"
+        >?</button>
+      </div>
+    </div>
+    <div v-if="menuOpen" class="card mb-4">
+      <div class="flex flex-col gap-2">
+        <a
+          v-if="targetSheetId"
+          :href="sheetUrl(targetSheetId)"
+          target="_blank"
+          rel="noopener"
+          class="btn text-left"
+          @click="menuOpen = false"
+        >対象名簿シートを開く ↗</a>
+        <p v-else class="text-xs text-gray-500">イベントを選ぶと名簿シートへのリンクが出ます。</p>
+        <button class="btn text-left" @click="menuOpen = false">閉じる</button>
+      </div>
+    </div>
+    <div v-if="helpOpen" class="card mb-4">
+      <p class="text-xs text-gray-600">
+        catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
+      </p>
+      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
+    </div>
 
     <div class="card mb-4">
       <label class="field-label">イベント（catalog）</label>
@@ -192,9 +231,6 @@ onMounted(async () => {
       <button class="btn mt-2" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
         <span v-if="loadingEvent" class="spinner mr-1" aria-hidden="true" />{{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
       </button>
-      <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
-        対象名簿シートを開く ↗
-      </a>
     </div>
 
     <div v-if="selectedEvent && Object.keys(headersBySheet).length" class="card">

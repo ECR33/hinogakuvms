@@ -114,6 +114,8 @@ const sizes = ref<{ name: string; mm: number }[]>([
   { name: "large", mm: 9 }, { name: "base", mm: 6 }, { name: "small", mm: 5 },
 ])
 const sizePanelOpen = ref(false) // 既定は閉・概要のみ表示（2026-12-27 の折叠規約）
+// ヘルプ（2026-12-30・コンテンツ集中・他ページと同じ流儀）: ヘッダーの保管ノートを ? で開閉。
+const helpOpen = ref(false)
 const rows = ref<EditorRow[]>([])
 const graphics = ref<EditorGraphic[]>([])
 const selectedIdx = ref<number | null>(null)
@@ -979,7 +981,17 @@ onUnmounted(() => {
       <button class="btn" :disabled="busyTest" @click="testPrint">
         <span v-if="busyTest" class="spinner mr-1" aria-hidden="true" />{{ busyTest ? "処理中…" : "テスト印刷" }}
       </button>
-      <span class="muted hdrNote">designs タブ保管・印刷時に print_job へ同梱</span>
+      <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない -->
+      <button
+        class="btn btnSmall hdrHelp"
+        :aria-expanded="helpOpen"
+        title="使い方の説明"
+        @click="helpOpen = !helpOpen"
+      >?</button>
+    </div>
+    <div v-if="helpOpen" class="hdr">
+      <span class="muted">designs タブ保管・印刷時に print_job へ同梱</span>
+      <button class="btn btnSmall hdrHelp" @click="helpOpen = false">閉じる</button>
     </div>
 
     <!-- デザインバー: 選択・新規・削除 -->
@@ -1213,6 +1225,7 @@ onUnmounted(() => {
 .hdrLabel { font-size: 11px; font-weight: 600; color: #555; }
 .hdrInput { width: 150px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; }
 .hdrNote { margin-left: auto; }
+.hdrHelp { margin-left: auto; } /* ?（ヘルプ）ボタン・保管ノートと同じ右寄せ */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
 .barLabel { font-size: 12px; font-weight: 600; margin: 0; }
 .barSelect { width: 200px; }

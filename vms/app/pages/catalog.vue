@@ -16,6 +16,10 @@ const catalogSheetId = ref('')
 const saving = ref(false)
 const loading = ref(false)
 const { toast } = useToast()
+// ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
+// 前提説明は ? パネルへ、再読込・catalog シートを開くは ⋯ メニューへ退避。
+const helpOpen = ref(false)
+const menuOpen = ref(false)
 
 const fCode = ref('')
 const fSheet = ref('')
@@ -130,12 +134,49 @@ onMounted(loadCatalog)
 
 <template>
   <div class="mx-auto max-w-3xl">
-    <h1 class="mb-1 text-xl font-semibold">catalog メンテ</h1>
-    <p class="mb-4 text-xs text-gray-600">
-      イベント（catalog 行）の追加・更新。spreadsheet_id は
-      <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
-      （Sheets API では新規 Spreadsheet を自動作成できません）。
-    </p>
+    <!-- タイトル行（2026-12-30・コンテンツ集中）: 前提説明は ?（ヘルプ）へ、
+         再読込・catalog シートを開くは ⋯ メニューへ退避（普段は目につかない）。 -->
+    <div class="mb-4 flex items-start justify-between gap-x-3">
+      <h1 class="text-xl font-semibold text-gray-900">catalog メンテ</h1>
+      <div class="flex shrink-0 gap-1">
+        <button
+          class="btn px-2 py-1"
+          :aria-expanded="menuOpen"
+          title="補助操作（再読込・catalog シート）"
+          @click="menuOpen = !menuOpen"
+        >⋯</button>
+        <button
+          class="btn px-2 py-1"
+          :aria-expanded="helpOpen"
+          title="使い方の説明"
+          @click="helpOpen = !helpOpen"
+        >?</button>
+      </div>
+    </div>
+    <div v-if="menuOpen" class="card mb-4">
+      <div class="flex flex-col gap-2">
+        <button class="btn text-left" :disabled="loading" @click="loadCatalog(); menuOpen = false">
+          <span v-if="loading" class="spinner mr-1" aria-hidden="true" />catalog を再読込
+        </button>
+        <a
+          v-if="catalogSheetId"
+          :href="sheetUrl(catalogSheetId)"
+          target="_blank"
+          rel="noopener"
+          class="btn text-left"
+          @click="menuOpen = false"
+        >catalog シートを開く ↗</a>
+        <button class="btn text-left" @click="menuOpen = false">閉じる</button>
+      </div>
+    </div>
+    <div v-if="helpOpen" class="card mb-4">
+      <p class="text-xs text-gray-600">
+        イベント（catalog 行）の追加・更新。spreadsheet_id は
+        <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
+        （Sheets API では新規 Spreadsheet を自動作成できません）。
+      </p>
+      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
+    </div>
 
     <div class="card mb-4">
       <h2 class="mb-2 text-sm font-semibold">現在の catalog</h2>
@@ -172,12 +213,6 @@ onMounted(loadCatalog)
           </div>
         </div>
       </div>
-      <button class="btn mt-2" :disabled="loading" @click="loadCatalog">
-        <span v-if="loading" class="spinner mr-1" aria-hidden="true" />{{ loading ? '読み込み中…' : '再読込' }}
-      </button>
-      <a v-if="catalogSheetId" :href="sheetUrl(catalogSheetId)" target="_blank" rel="noopener" class="btn mt-2 ml-2">
-        catalog シートを開く ↗
-      </a>
     </div>
 
     <div class="card">

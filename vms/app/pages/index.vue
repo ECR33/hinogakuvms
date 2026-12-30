@@ -15,6 +15,8 @@ const loggedIn = computed(() => !!user.value)
 const loadingConsole = ref(false)
 const consoleError = ref('')
 const eventStatuses = ref<EventStatus[]>([])
+// ヘルプ（2026-12-30・コンテンツ集中・enroll と同じ流儀）: 冒頭の説明文は普段非表示、? で開閉。
+const helpOpen = ref(false)
 
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
@@ -59,10 +61,22 @@ watch(loggedIn, (v) => {
 
 <template>
   <div class="mx-auto max-w-2xl pt-10">
-    <h1 class="mb-1 text-xl font-semibold">Hinogaku VMS — 受付管理（役員）</h1>
-    <p class="mb-6 text-sm text-gray-600">
-      slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
-    </p>
+    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明文は ?（ヘルプ）パネルへ退避 -->
+    <div class="mb-4 flex items-start justify-between gap-x-3">
+      <h1 class="text-xl font-semibold text-gray-900">Hinogaku VMS — 受付管理（役員）</h1>
+      <button
+        class="btn px-2 py-1"
+        :aria-expanded="helpOpen"
+        title="使い方の説明"
+        @click="helpOpen = !helpOpen"
+      >?</button>
+    </div>
+    <div v-if="helpOpen" class="card mb-4">
+      <p class="text-xs text-gray-600">
+        slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
+      </p>
+      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
+    </div>
 
     <div v-if="!loggedIn" class="card">
       <p class="mb-3 text-sm text-gray-700">役員としてログインしてください</p>
