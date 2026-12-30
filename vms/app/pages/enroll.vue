@@ -324,7 +324,7 @@ async function loadGroupFor(identifier: string) {
   }
 }
 
-// 選択中のグループメンバーを印刷（checkin を1人ずつ・冪等・印刷済みは done が返る）。
+// 選択中のグループメンバーを印刷（checkin を1人ずつ）。印刷済み→再印刷・未印刷→印刷を1ボタンで自動判別（2026-12-30）。
 async function printGroup() {
   if (!selectedEvent.value || groupSelected.value.length === 0) return
   groupPrinting.value = true
@@ -334,10 +334,12 @@ async function printGroup() {
   const failedNumbers: string[] = []
   try {
     for (const number of groupSelected.value) {
+      // 印刷済み→再印刷（冪等判定を回避）・未印刷→通常印刷（2026-12-30: 1ボタンで自動判別）
+      const reprint = groupMembers.value.find((m) => m.number === number)?.printed ?? false
       try {
         const j = await $fetch<{ status?: string; number?: string }>('/api/checkin', {
           method: 'POST',
-          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim() },
+          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim(), reprint },
         })
         if (j.status === 'recorded') {
           recorded++
@@ -384,11 +386,6 @@ function invertGroupSelection() {
   const all = groupMembers.value.map((m) => m.number).filter(Boolean)
   groupSelected.value = all.filter((n) => !groupSelected.value.includes(n))
 }
-
-// 選択内の未印刷人数（2026-12-30）: 未印刷があるときだけ「選択を印刷」を出す
-const selectedUnprintedCount = computed(
-  () => groupMembers.value.filter((m) => groupSelected.value.includes(m.number) && !m.printed).length,
-)
 
 // イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
 // （旧 ENROLL は手動の「読み込み」ボタンだったが、受付ではイベント確定が前提のため自動化・2026-12-29）
@@ -634,8 +631,8 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <!-- 未印刷が含まれるときだけ表示（印刷済みはスキップされるため・2026-12-30） -->
-          <button v-if="selectedUnprintedCount > 0" class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup()">
+          <!-- 常時表示（選択を印刷・印刷済みは自動で再印刷・2026-12-30） -->
+          <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup()">
             <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
           </button>
         </template>
