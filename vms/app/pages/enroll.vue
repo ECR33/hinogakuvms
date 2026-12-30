@@ -325,8 +325,7 @@ async function loadGroupFor(identifier: string) {
 }
 
 // 選択中のグループメンバーを印刷（checkin を1人ずつ・冪等・印刷済みは done が返る）。
-// reprint（2026-12-30）: 冪等判定を回避して印刷キューへ再投入（意図的な再印刷・ログは「reprint」）。
-async function printGroup(reprint = false) {
+async function printGroup() {
   if (!selectedEvent.value || groupSelected.value.length === 0) return
   groupPrinting.value = true
   let recorded = 0
@@ -338,7 +337,7 @@ async function printGroup(reprint = false) {
       try {
         const j = await $fetch<{ status?: string; number?: string }>('/api/checkin', {
           method: 'POST',
-          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim(), reprint },
+          body: { eventId: selectedEvent.value, number, window: windowNo.value.trim() },
         })
         if (j.status === 'recorded') {
           recorded++
@@ -358,8 +357,7 @@ async function printGroup(reprint = false) {
     if (recorded) parts.push(`${recorded}件 印刷キュー投入`)
     if (done) parts.push(`${done}件 記録済み`)
     if (failed) parts.push(`${failed}件 失敗${failedNumbers.length ? `（${failedNumbers.join('・')}）` : ''}`)
-    const prefix = reprint ? 'グループ再印刷' : 'グループ印刷'
-    toast(`${prefix}: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
+    toast(`グループ印刷: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
     await loadPrinted() // 印刷済みバッジを更新
     // 印刷が完了したらグループパネルを閉じる（残って「作業未完」に見えるのを防ぐ・2026-12-29）。
     // 失敗があった時だけパネルを残し、その分やり直せるようにする。
@@ -387,12 +385,9 @@ function invertGroupSelection() {
   groupSelected.value = all.filter((n) => !groupSelected.value.includes(n))
 }
 
-// 選択内の印刷済み/未印刷の内訳（2026-12-30）: 選択内容に応じて印刷/再印刷ボタンを出し分ける
+// 選択内の未印刷人数（2026-12-30）: 未印刷があるときだけ「選択を印刷」を出す
 const selectedUnprintedCount = computed(
   () => groupMembers.value.filter((m) => groupSelected.value.includes(m.number) && !m.printed).length,
-)
-const selectedPrintedCount = computed(
-  () => groupMembers.value.filter((m) => groupSelected.value.includes(m.number) && m.printed).length,
 )
 
 // イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
@@ -639,14 +634,9 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <!-- 未印刷が含まれるときだけ表示（印刷済みはスキップされるため・2026-12-30 出し分け） -->
+          <!-- 未印刷が含まれるときだけ表示（印刷済みはスキップされるため・2026-12-30） -->
           <button v-if="selectedUnprintedCount > 0" class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup()">
             <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
-          </button>
-          <!-- 意図的な再印刷（2026-12-30）: 冪等判定を回避して印刷キューへ再投入（ログは「reprint」） -->
-          <!-- 印刷済みが含まれるときだけ表示（再印刷対象があるため・2026-12-30 出し分け） -->
-          <button v-if="selectedPrintedCount > 0" class="btn mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup(true)">
-            <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を再印刷（{{ groupSelected.length }} 名）
           </button>
         </template>
       </template>
