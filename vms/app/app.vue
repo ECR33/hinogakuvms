@@ -1,3 +1,12 @@
+<script setup lang="ts">
+// PWA セーフエリア対応（2026-12-30 モバイルUI刷新とセット）:
+// env(safe-area-inset-*) が機能するには viewport-fit=cover が必要。
+// Nuxt の既定 viewport に merge する（既存の width/initial-scale は維持）。
+useHead({
+  meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
+})
+</script>
+
 <template>
   <NuxtLayout>
     <NuxtPage />

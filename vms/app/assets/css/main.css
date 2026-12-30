@@ -28,6 +28,72 @@
   .nav-group-label {
     @apply text-[10px] font-medium text-gray-400;
   }
+  /* ドロワーメニューのリンク（モバイル・タップ領域を広めに: 15px＋py） */
+  .drawer-link {
+    @apply rounded px-3 py-2 text-[15px] text-gray-700 transition-colors hover:bg-indigo-50 hover:text-indigo-600;
+  }
+}
+
+/* ドロワー（モバイルのみ・default.vue で使用）。右上からのスライドイン想定の簡易実装。 */
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  background: rgba(0, 0, 0, 0.4);
+}
+.drawer-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: min(78vw, 300px);
+  background: #fff;
+  padding: 16px;
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
+  overflow-y: auto;
+  animation: drawerIn 0.18s ease-out;
+}
+@keyframes drawerIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0.6;
+  }
+}
+
+/* モバイル下部固定タブ（sm 未満のみ表示・default.vue）。
+   PWA standalone 時のノッチ・ホームバー対策に safe-area-inset-bottom を下余白へ。 */
+.bottom-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  display: flex;
+  background: #fff;
+  border-top: 1px solid #e5e7eb;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.bottom-tab {
+  flex: 1;
+  padding: 12px 0;
+  font-size: 15px;
+  color: #6b7280;
+  text-align: center;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.bottom-tab.nuxt-link-exact-active {
+  color: #4f46e5;
+  font-weight: 600;
+}
+/* タブバーはデスクトップでは出さない（default.vue の v-if="user" だが、
+   CSS 側でも sm 以上を念のため非表示） */
+@media (min-width: 640px) {
+  .bottom-tabbar {
+    display: none;
+  }
 }
 
 /* 処理中スピナー（ボタン等の処理中表示） */

@@ -1,9 +1,14 @@
 <script setup lang="ts">
-// 共通レイアウト: 見出し＋（ログイン中なら）ナビ・メール＋ログアウト。本文は <slot />。
+// 共通レイアウト（2026-12-30 モバイル対応刷新）:
+//  - デスクトップ（sm 以上）: 見出し＋横並びナビ・メール＋ログアウト（従来と同一）
+//  - モバイル（sm 未満・ログイン中）: 見出し＋☰ ボタンのみ。☰ でドロワーメニュー
+//    （準備／当日グループ・メール・ログアウトを集約）。画面下に固定タブ（受付／メニュー）。
+//    → 当日の「受付」への即時アクセス（タブ）と、準備系への到達可能性（ドロワー）の両立。
 // ログアウトは signOut 後に full reload（location.assign）して in-memory セッションも消す
 // （旧 ##access_token 系の残留を防ぐ・hinogakuforms と同じ流儀）。
 const user = useSupabaseUser()
 const supabase = useSupabaseClient()
+const menuOpen = ref(false)
 
 async function logout() {
   await supabase.auth.signOut()
@@ -14,12 +19,11 @@ async function logout() {
 <template>
   <div class="min-h-screen bg-gray-50">
     <header class="border-b bg-white px-4 py-2">
-      <!-- 縦持ちスマホでも崩れないよう nav・メール・ログアウトを全部 flex-wrap に。
-           メールは長いと横にはみ出すため truncate（sm 以上では全文表示）。 -->
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div class="flex items-center justify-between gap-x-3">
         <NuxtLink to="/" class="whitespace-nowrap text-sm font-semibold text-gray-800">Hinogaku VMS</NuxtLink>
-        <div v-if="user" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
-          <nav class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <!-- デスクトップのみ: 横並びナビ（従来そのまま） -->
+        <div v-if="user" class="hidden items-center gap-x-3 text-xs text-gray-600 sm:flex">
+          <nav class="flex items-center gap-x-2">
             <NuxtLink to="/" class="nav-link">ホーム</NuxtLink>
             <!-- 「準備／当日」でグループ化（2026-12-28 メニュー整理）:
                  準備＝イベント作成・列割当・券面デザイン ／ 当日＝受付（探して印刷・新規登録） -->
@@ -34,12 +38,47 @@ async function logout() {
               <NuxtLink to="/enroll" class="nav-link">受付</NuxtLink>
             </span>
           </nav>
-          <span class="max-w-[14rem] truncate sm:max-w-none">{{ user.email }}</span>
+          <span class="max-w-[14rem] truncate">{{ user.email }}</span>
           <button class="btn whitespace-nowrap" @click="logout">ログアウト</button>
         </div>
+        <!-- モバイルのみ: ☰（ドロワーを開く） -->
+        <button v-if="user" class="btn whitespace-nowrap sm:hidden" @click="menuOpen = true">
+          ☰ メニュー
+        </button>
       </div>
     </header>
-    <main class="p-4">
+
+    <!-- ドロワーメニュー（モバイルのみ・menuOpen 時）:
+         背景クリックまたは各リンクで閉じる。リンクはコンテナ側の click で一括クローズ。 -->
+    <div v-if="menuOpen && user" class="drawer-backdrop" @click="menuOpen = false">
+      <aside class="drawer-panel" @click.stop>
+        <div class="mb-3 flex items-center justify-between">
+          <span class="text-sm font-semibold text-gray-800">メニュー</span>
+          <button class="btn whitespace-nowrap" @click="menuOpen = false">閉じる</button>
+        </div>
+        <p class="mb-3 truncate text-xs text-gray-500">{{ user.email }}</p>
+        <!-- リンククリックでドロワーを閉じる（バブルアップで一括） -->
+        <div class="flex flex-col gap-1" @click="menuOpen = false">
+          <NuxtLink to="/" class="drawer-link">ホーム</NuxtLink>
+          <span class="nav-group-label mt-1">準備</span>
+          <NuxtLink to="/catalog" class="drawer-link">catalog</NuxtLink>
+          <NuxtLink to="/mapper" class="drawer-link">MAPPER</NuxtLink>
+          <NuxtLink to="/designer" class="drawer-link">券面デザイナー</NuxtLink>
+          <span class="nav-group-label mt-1">当日</span>
+          <NuxtLink to="/enroll" class="drawer-link">受付</NuxtLink>
+        </div>
+        <button class="btn mt-4 w-full" @click="logout">ログアウト</button>
+      </aside>
+    </div>
+
+    <!-- モバイル下部固定タブ（ログイン中のみ）: 受付（当日の即時アクセス）／メニュー（☰ と同じドロワー） -->
+    <nav v-if="user" class="bottom-tabbar">
+      <NuxtLink to="/enroll" class="bottom-tab">受付</NuxtLink>
+      <button class="bottom-tab" @click="menuOpen = true">メニュー</button>
+    </nav>
+
+    <!-- 下部タブ分の余白（モバイルのみ・セーフエリア含む）。sm 以上は従来どおり。 -->
+    <main class="p-4 pb-16 sm:pb-4">
       <slot />
     </main>
   </div>
