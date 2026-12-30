@@ -178,6 +178,12 @@ async function submit() {
   }
 }
 
+// コンソールの補助パネル（2026-12-30・受付に集中できる画面へ）:
+// 「イベントを変更」「対象名簿シートを開く」は ⋯ メニューに隠し、
+// 画面冒頭の説明は「ヘルプ」選択時のみ表示（普段は目につかない）。
+const consoleMenuOpen = ref(false)
+const helpOpen = ref(false)
+
 // ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
 const activeTab = ref<'search' | 'new'>('search')
 const searchQuery = ref('')
@@ -479,17 +485,76 @@ onMounted(async () => {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <h1 class="mb-1 text-xl font-semibold">受付 — 当日受付コンソール</h1>
-    <p class="mb-4 text-xs text-gray-600">
-      参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
-      ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
-      <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
-    </p>
+    <!-- タイトル領域（2026-12-30・受付に集中できる画面へ）:
+         受付中はイベント名をタイトル的に表示＋窓口を補足表示。右端は ⋯（設定メニュー）と
+         ?（ヘルプ）のみ。普段は「イベントを変更」「名簿シート」「説明」目に表示しない。
+         イベント未確定時は「受付」のみ（下の選択カードが本体）。 -->
+    <template v-if="selectedEvent">
+      <div class="mb-3 flex items-start justify-between gap-x-3">
+        <div class="min-w-0">
+          <h1 class="text-xl font-semibold leading-tight text-gray-900">
+            {{ eventTitle(selectedEvent) || selectedEvent }}
+          </h1>
+          <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+            <span class="rounded bg-indigo-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+              窓口 {{ windowNo || '—' }}
+            </span>
+            <span>{{ selectedEvent }}</span>
+          </p>
+        </div>
+        <div class="flex shrink-0 gap-1">
+          <button
+            class="btn px-2 py-1"
+            :aria-expanded="consoleMenuOpen"
+            title="受付の設定（イベント変更・名簿シート）"
+            @click="consoleMenuOpen = !consoleMenuOpen"
+          >⋯</button>
+          <button
+            class="btn px-2 py-1"
+            :aria-expanded="helpOpen"
+            title="使い方の説明"
+            @click="helpOpen = !helpOpen"
+          >?</button>
+        </div>
+      </div>
+
+      <!-- ⋯ メニュー（設定類）。項目をタップしたら閉じる（イベント変更は画面ごと切り替わる）。 -->
+      <div v-if="consoleMenuOpen" class="card mb-4">
+        <div class="flex flex-col gap-2">
+          <button class="btn text-left" @click="changeEvent(); consoleMenuOpen = false">
+            イベントを変更（受付をやり直す）
+          </button>
+          <a
+            v-if="targetSheetId"
+            :href="sheetUrl(targetSheetId)"
+            target="_blank"
+            rel="noopener"
+            class="btn text-left"
+            @click="consoleMenuOpen = false"
+          >対象名簿シートを開く ↗</a>
+          <button class="btn text-left" @click="consoleMenuOpen = false">閉じる</button>
+        </div>
+        <p class="mt-2 text-[10px] text-gray-400">
+          窓口番号の再設定は「イベントを変更」→ 選択画面で変更できます。
+        </p>
+      </div>
+
+      <!-- ヘルプ（説明・普段は非表示・? で開閉） -->
+      <div v-if="helpOpen" class="card mb-4">
+        <p class="text-xs text-gray-600">
+          参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
+          ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
+          <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
+        </p>
+        <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
+      </div>
+    </template>
+    <h1 v-else class="mb-1 text-xl font-semibold">受付 — 受付を開始</h1>
 
     <!-- 受付開始フロー（2026-12-30 刷新）:
          イベント未確定のときだけ「どのイベントの受付を始めるか」選択画面を出す。
          窓口（counter）は「始める前に一度だけ設定する」位置づけ（端末保存・以降は非表示）。
-         イベント未設定で開いたとき＝この画面、確定後＝コンソール（下のヘッダー）。 -->
+         イベント未設定で開いたとき＝この画面、確定後＝コンソール（上のタイトル領域）。 -->
     <div v-if="!selectedEvent" class="card mb-4">
       <p class="mb-2 text-xs text-gray-600">
         <strong>どのイベントの受付を始めるか</strong>選んでください。選ぶと受付コンソールが開きます。
@@ -520,29 +585,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- コンソールヘッダー（イベント確定後）: 受付中のイベント＋窓口番号バッジ（常時表示）＋変更。
-         窓口は設定済みのため入力欄は出さない（印刷物回収時に窓口番号で照合するため常時表示）。 -->
-    <div v-else class="card mb-4">
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <div>
-          <p class="text-[10px] text-gray-400">受付中</p>
-          <p class="text-sm font-semibold text-gray-800">
-            {{ selectedEvent }}{{ eventTitle(selectedEvent) ? ` — ${eventTitle(selectedEvent)}` : '' }}
-          </p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="rounded bg-indigo-600 px-2 py-1 text-sm font-semibold text-white">
-            窓口 {{ windowNo || '—' }}
-          </span>
-          <button class="btn" @click="changeEvent">イベントを変更</button>
-          <a v-if="targetSheetId" :href="sheetUrl(targetSheetId)" target="_blank" rel="noopener" class="btn">
-            対象名簿シートを開く ↗
-          </a>
-        </div>
-      </div>
-    </div>
-
-    <!-- タブ切り替え -->
+    <!-- タブ切り替え（探して印刷／新規登録）— 受付中のメイン操作 -->
     <div class="mb-3 flex gap-2">
       <button class="btn flex-1" :class="activeTab === 'search' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'search'">
         探して印刷
