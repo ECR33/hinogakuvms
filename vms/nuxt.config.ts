@@ -20,7 +20,9 @@ export default defineNuxtConfig({
     preset: 'cloudflare-module',
   },
 
-  modules: ['@nuxtjs/supabase'],
+  // Nuxt UI（2026-12-31 パイロット導入）: overlay/toast 等の配置・a11y・セーフエリアを
+  // ライブラリに委譲する狙い。まずは toast から段階導入し、問題なければ全体へ広げる。
+  modules: ['@nuxtjs/supabase', '@nuxt/ui'],
   supabase: {
     redirect: false, // 認証制御は app/middleware/auth.global.ts
     types: false,

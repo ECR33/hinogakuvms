@@ -12,6 +12,7 @@
     "preview:cf": "npx wrangler dev"
   },
   "dependencies": {
+    "@nuxt/ui": "^4.13.3",
     "@nuxtjs/supabase": "^2.0.9",
     "@supabase/supabase-js": "^2.45.0",
     "nuxt": "^4.6.4"

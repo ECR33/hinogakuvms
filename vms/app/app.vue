@@ -10,5 +10,8 @@ useHead({
 <template>
   <NuxtLayout>
     <NuxtPage />
+    <!-- Nuxt UI トースト本体（2026-12-31 パイロット）。portal 既定・position 既定 bottom-right。
+         max=3 は従来 useToast の上限（3件）に合わせ、画面覆いを防ぐ。 -->
+    <Toaster :max="3" />
   </NuxtLayout>
 </template>

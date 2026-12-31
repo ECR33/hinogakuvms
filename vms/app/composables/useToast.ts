@@ -1,53 +1,30 @@
 /**
- * 共有トースト（2026-12-28 UI 統一・hub の toast と同じ視覚言語）。
+ * 共有トースト（2026-12-31・Nuxt UI パイロット移行）。
  *
- * 状態メッセージはフロー外（画面右下固定）に stacking 表示し、自動消去する
- * （success 4s / error 7s）。旧実装のインライン .status/saveMsg 表示は
- * 「永続（消えない）」「表示のたびにレイアウトが押される」問題があったため置換。
+ * 従来: 自作 DOM トースト（#toastWrap を document.body へ生成・viewport ピン留め・
+ * stacking 上限・自動消去）だった。Nuxt UI 導入により、**描画・配置（portal）・
+ * 自動消去・a11y を Nuxt UI の <Toaster />（app.vue に設置）へ委譲**する。
  *
- * 使い方は hub と同一: toast(msg, ok) — ok=true で緑（success）・false で赤（error）。
- * コンテナは初回呼び出しで自動生成（HTML 改修不要）。SSR では no-op。
+ * 呼び出しシグネチャ `toast(msg, ok)` は据え置き（全ページの呼び出し側は無変更）。
+ *   ok=true  → success（緑・4s 自動消去）
+ *   ok=false → error（赤・7s 自動消去）
+ *
+ * 名前の衝突について: Nuxt UI 側にも `useToast` があるが、**ローカル composable
+ * （app/composables/useToast.ts）が auto-import で優先される**ことを .nuxt/imports.d.ts
+ * で確認済み（ページ側の `useToast()` は本ラッパー解決）。ファイル内では Nuxt UI の
+ * useToast をエイリアスで明示 import し、再帰を避ける。
  */
-import { useViewportPin } from './useViewportPin'
+import { useToast as useUiToast } from '@nuxt/ui/composables/useToast'
 
 export function useToast() {
+  const ui = useUiToast()
   function toast(msg: string, ok: boolean) {
     if (import.meta.server) return
-    let wrap = document.getElementById('toastWrap')
-    if (!wrap) {
-      wrap = document.createElement('div')
-      wrap.id = 'toastWrap'
-      wrap.className = 'toastWrap'
-      document.body.appendChild(wrap)
-      // ビューポート下端へピン留め（2026-12-31）: position:fixed が document 基準で
-      // 解決されるブラウザ（古いWebView・組込みブラウザ等）では、縦に長いページで
-      // トーストが画面外へ消失する症状があったため、JS で画面下端に固定し直す
-      // （useViewportPin）。offset は下部タブバー回避（mobile 60px）＋セーフエリア。
-      try {
-        const { pinBottom, mobileBottomOffset } = useViewportPin()
-        pinBottom(wrap as HTMLElement, mobileBottomOffset(60))
-      } catch {
-        /* ピン留め失敗時は CSS（fixed+bottom）にフォールバック */
-      }
-    }
-    // stacking 上限（2026-12-31）: 3 件を超えたら最古を即削除して画面覆いを防ぐ。
-    // （CSS 側 .toastWrap の max-height:40vh と二重の安全策。長い一覧画面での重なり対策。）
-    while (wrap.children.length >= 3) {
-      wrap.removeChild(wrap.firstElementChild as Node)
-    }
-    const t = document.createElement('div')
-    t.className = `toast ${ok ? 'ok' : 'err'}`
-    t.textContent = msg
-    wrap.appendChild(t)
-    const life = ok ? 4000 : 7000
-    setTimeout(() => {
-      if (!t.parentNode) return
-      t.style.transition = 'opacity 0.3s'
-      t.style.opacity = '0'
-      setTimeout(() => {
-        if (t.parentNode) t.parentNode.removeChild(t)
-      }, 320)
-    }, life)
+    ui.add({
+      title: msg,
+      color: ok ? 'success' : 'error',
+      duration: ok ? 4000 : 7000, // 従来と同じ自動消去（success 4s / error 7s）
+    })
   }
   return { toast }
 }

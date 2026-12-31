@@ -1,5 +1,8 @@
 /* vite の postcss-import が 'tailwindcss' を exports の style から解決できないため index.css を明示 */
 @import 'tailwindcss/index.css';
+/* Nuxt UI のテーマ／コンポーネント CSS（2026-12-31 パイロット導入）。
+   #build/ui.css（モジュールが生成する virtual）を取り込む。tailwindcss の後に置く。 */
+@import '@nuxt/ui';
 
 /* 共通の見た目を @layer components に（utilities が優先されるよう hinogakuforms と同じ流儀） */
 @layer components {
