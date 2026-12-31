@@ -14,6 +14,25 @@ async function logout() {
   await supabase.auth.signOut()
   window.location.assign('/')
 }
+
+// 下部タブのビューポートピン留め（2026-12-31）: position:fixed が document 基準で
+// 解決されるブラウザ（古いWebView・組込みブラウザ等）では、縦に長いページで
+// タブバーが画面外へ消失する症状があったため、JS で画面下端に固定し直す
+// （useViewportPin。offset 0＝タブは画面最下端・セーフエリアは CSS padding が担当）。
+const { pinBottom } = useViewportPin()
+// タブバーは v-if="user"（セッション解決は非同期）のため、user 確定後に
+// DOM 反映（nextTick）を待ってからピン留めする。initial は immediate で担保。
+watch(
+  user,
+  (u) => {
+    if (!u) return
+    nextTick(() => {
+      const el = document.querySelector('.bottom-tabbar')
+      if (el) pinBottom(el as HTMLElement, 0)
+    })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
