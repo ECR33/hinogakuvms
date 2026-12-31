@@ -24,7 +24,7 @@ const SEND_TIMEOUT_MS = 30000;
 let fonts = null;
 function getFonts() {
   if (!fonts) {
-    const dir = new URL("../assets/fonts/", import.meta.url);
+    const dir = new URL("../../assets/fonts/", import.meta.url); // src/printers/ から runner/assets/
     fonts = {
       regular: loadFont(fs.readFileSync(new URL("NotoSansJP-Regular.ttf", dir))),
       bold: loadFont(fs.readFileSync(new URL("NotoSansJP-Bold.ttf", dir))),
