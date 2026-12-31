@@ -254,7 +254,7 @@ onMounted(async () => {
       <!-- 2026-12-31: select → USelect（items は label/value。「選択してください」は
            disabled の空値項目として残す。v-model の挙動は従来どおり） -->
       <UFormField label="イベント（catalog）">
-        <USelect v-model="eventSel" :items="eventItems" />
+        <USelect v-model="eventSel" :items="eventItems" class="w-full" />
       </UFormField>
       <!-- 2026-12-31: 自作 spinner → UButton :loading（内蔵スピナー）。
            disabled 条件（読み込み中・未選択）は従来どおり明示的に残す。 -->
@@ -270,15 +270,15 @@ onMounted(async () => {
            チェックボックスは旧 flex-wrap 準拠で orientation="horizontal"。 -->
       <div class="flex flex-col gap-3">
         <UFormField label="データシート（参加者名簿のどのタブか）">
-          <USelect v-model="sheetName" :items="sheetItems" @change="onSheetChange" />
+          <USelect v-model="sheetName" :items="sheetItems" class="w-full" @change="onSheetChange" />
         </UFormField>
 
         <UFormField label="番号列（QR/受付番号と照合）">
-          <USelect v-model="numberSel" :items="numberItems" />
+          <USelect v-model="numberSel" :items="numberItems" class="w-full" />
         </UFormField>
 
         <UFormField label="キー列（一意キー・空白なら番号列）">
-          <USelect v-model="keySel" :items="keyItems" />
+          <USelect v-model="keySel" :items="keyItems" class="w-full" />
         </UFormField>
 
         <UFormField label="表示列（SCAN の画面に出す列）">
@@ -298,12 +298,12 @@ onMounted(async () => {
         <!-- グループ（同伴者まとめ）列（2026-12-29）: 同一値の行が1グループ。代表者受付の
              「メンバー1人 → グループ全員」に使用。空＝グループ機能なし（/group は 400） -->
         <UFormField label="グループ列（同伴者まとめ・同一値の行が1グループ）">
-          <USelect v-model="groupSel" :items="groupItems" />
+          <USelect v-model="groupSel" :items="groupItems" class="w-full" />
         </UFormField>
 
         <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
         <UFormField label="券面デザイン（イベントごとに選択・DESIGNER で作成済み）">
-          <USelect v-model="designSel" :items="designItems" />
+          <USelect v-model="designSel" :items="designItems" class="w-full" />
         </UFormField>
       </div>
       <!-- 2026-12-31: .btn-primary＋自作 spinner → UButton（:loading・disabled 条件は従来どおり） -->

@@ -245,7 +245,7 @@ onMounted(loadCatalog)
           <UInput v-model="fTitle" placeholder="例: トークフォークダンス 受付管理簿" />
         </UFormField>
         <UFormField label="status">
-          <USelect v-model="fStatus" :items="statusItems" />
+          <USelect v-model="fStatus" :items="statusItems" class="w-full" />
         </UFormField>
       </div>
       <!-- 2026-12-31: 旧 .btn/.btn-primary＋自作 spinner → UButton（:loading で内蔵スピナー）。
