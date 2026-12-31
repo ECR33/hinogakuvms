@@ -56,9 +56,21 @@ const saving = ref(false)
 
 // 2026-12-31: Nuxt UI ネイティブ化（USelect/UCheckboxGroup/UDropdownMenu）用の
 // 表示整形 items のみ。データロジック（$fetch・toast・state）は不変。
+// 2026-12-31 修正: Reka UI の Select は項目値に空文字列を禁止する
+// （'' は「選択をクリアして placeholder を見せる」専用シグナルとして予約）。
+// 旧 <option value="">（未選択・未設定）はセンチネル NONE で表現し、
+// v-model 層で '' と橋渡しする（データ ref は従来どおり '' のまま＝ロジック不変）。
+const NONE = '__none__'
+const noneModel = (r: Ref<string>) =>
+  computed({ get: () => r.value || NONE, set: (v: string) => (r.value = v === NONE ? '' : v) })
+const eventSel = noneModel(selectedEvent)
+const numberSel = noneModel(numberColumn)
+const keySel = noneModel(keyColumn)
+const groupSel = noneModel(groupColumn)
+const designSel = noneModel(printDesign)
 // イベント選択: 旧 <option> 構成そのまま（「選択してください」は disabled 項目・title 併記）
 const eventItems = computed(() => [
-  { label: '選択してください', value: '', disabled: true },
+  { label: '選択してください', value: NONE, disabled: true },
   // 人が何向けイベントか分かるよう title を併記（code は照合用に残す）
   ...catalogEntries.value.map((e) => ({ label: `${e.eventCode}${e.title ? ` — ${e.title}` : ''}`, value: e.eventCode })),
 ])
@@ -66,13 +78,13 @@ const eventItems = computed(() => [
 const sheetItems = computed(() => sheets.value.map((s) => ({ label: s, value: s })))
 // 列（選択中のシートの colsOf）: ラベル＝値＝列名
 const colItems = computed(() => colsOf(sheetName.value).map((c) => ({ label: c, value: c })))
-// 番号列／キー列／グループ列: 先頭は空値の説明（旧 <option value=""> の文章をそのまま label に）
-const numberItems = computed(() => [{ label: '（未選択）', value: '' }, ...colItems.value])
-const keyItems = computed(() => [{ label: '（番号列を使用）', value: '' }, ...colItems.value])
-const groupItems = computed(() => [{ label: '（未選択 — グループ機能なし）', value: '' }, ...colItems.value])
+// 番号列／キー列／グループ列: 先頭は未選択の説明（旧 <option value=""> の文章を label に。値はセンチネル NONE）
+const numberItems = computed(() => [{ label: '（未選択）', value: NONE }, ...colItems.value])
+const keyItems = computed(() => [{ label: '（番号列を使用）', value: NONE }, ...colItems.value])
+const groupItems = computed(() => [{ label: '（未選択 — グループ機能なし）', value: NONE }, ...colItems.value])
 // 券面デザイン（P3・2026-12-27）: 空＝未設定（RUNNER 既定）。表示は旧 option と同じ「name（id）」
 const designItems = computed(() => [
-  { label: '（未設定 — RUNNER 既定のデザインを使用）', value: '' },
+  { label: '（未設定 — RUNNER 既定のデザインを使用）', value: NONE },
   ...designs.value.map((d) => ({ label: `${d.name || d.id}（${d.id}）`, value: d.id })),
 ])
 // ⋯ メニュー: 外部リンクは { label, href, target }（↗ アイコン自動・項目タップで自動クローズ）。
@@ -242,7 +254,7 @@ onMounted(async () => {
       <!-- 2026-12-31: select → USelect（items は label/value。「選択してください」は
            disabled の空値項目として残す。v-model の挙動は従来どおり） -->
       <UFormField label="イベント（catalog）">
-        <USelect v-model="selectedEvent" :items="eventItems" />
+        <USelect v-model="eventSel" :items="eventItems" />
       </UFormField>
       <!-- 2026-12-31: 自作 spinner → UButton :loading（内蔵スピナー）。
            disabled 条件（読み込み中・未選択）は従来どおり明示的に残す。 -->
@@ -262,11 +274,11 @@ onMounted(async () => {
         </UFormField>
 
         <UFormField label="番号列（QR/受付番号と照合）">
-          <USelect v-model="numberColumn" :items="numberItems" />
+          <USelect v-model="numberSel" :items="numberItems" />
         </UFormField>
 
         <UFormField label="キー列（一意キー・空白なら番号列）">
-          <USelect v-model="keyColumn" :items="keyItems" />
+          <USelect v-model="keySel" :items="keyItems" />
         </UFormField>
 
         <UFormField label="表示列（SCAN の画面に出す列）">
@@ -286,12 +298,12 @@ onMounted(async () => {
         <!-- グループ（同伴者まとめ）列（2026-12-29）: 同一値の行が1グループ。代表者受付の
              「メンバー1人 → グループ全員」に使用。空＝グループ機能なし（/group は 400） -->
         <UFormField label="グループ列（同伴者まとめ・同一値の行が1グループ）">
-          <USelect v-model="groupColumn" :items="groupItems" />
+          <USelect v-model="groupSel" :items="groupItems" />
         </UFormField>
 
         <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
         <UFormField label="券面デザイン（イベントごとに選択・DESIGNER で作成済み）">
-          <USelect v-model="printDesign" :items="designItems" />
+          <USelect v-model="designSel" :items="designItems" />
         </UFormField>
       </div>
       <!-- 2026-12-31: .btn-primary＋自作 spinner → UButton（:loading・disabled 条件は従来どおり） -->
