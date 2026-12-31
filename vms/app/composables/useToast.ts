@@ -18,6 +18,11 @@ export function useToast() {
       wrap.className = 'toastWrap'
       document.body.appendChild(wrap)
     }
+    // stacking 上限（2026-12-31）: 3 件を超えたら最古を即削除して画面覆いを防ぐ。
+    // （CSS 側 .toastWrap の max-height:40vh と二重の安全策。長い一覧画面での重なり対策。）
+    while (wrap.children.length >= 3) {
+      wrap.removeChild(wrap.firstElementChild as Node)
+    }
     const t = document.createElement('div')
     t.className = `toast ${ok ? 'ok' : 'err'}`
     t.textContent = msg

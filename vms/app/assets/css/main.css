@@ -114,16 +114,28 @@
 }
 
 /* 共有トースト（2026-12-28 UI 統一・useToast.ts とセット）。
-   フロー外右下固定・stacking・自動消去（success 4s / error 7s）。hub の視覚言語と同一。 */
+   フロー外右下固定・stacking・自動消去（success 4s / error 7s）。hub の視覚言語と同一。
+   2026-12-31 修正: モバイルの下部タブバー（z-index 1000）と重なり、画面下端ではみ出した
+   ように見えていたため、(1) タブバーより上の z-index、(2) モバイルではタブバー上へ浮かせ、
+   (3) stacking の縦上限（画面覆い防止・useToast 側で3件上限も）を設定。 */
 .toastWrap {
   position: fixed;
-  right: 14px;
+  right: calc(14px + env(safe-area-inset-right, 0px));
   bottom: 14px;
-  z-index: 1000;
+  z-index: 1002; /* bottom-tabbar(1000)・drawer(1001) より上 */
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-width: 340px;
+  max-height: 40vh; /* 縦に積みすぎて画面を覆わないよう上限 */
+  overflow: hidden;
+}
+@media (max-width: 639px) {
+  .toastWrap {
+    /* モバイル: 下部固定タブバー（約46px＋セーフエリア）の上に浮かせ、
+       タブ（受付／メニュー）を隠さない位置へ */
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
 }
 .toast {
   padding: 10px 14px;
