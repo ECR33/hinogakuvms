@@ -1018,7 +1018,7 @@ onUnmounted(() => {
          更新後の selectedDesignId を読む・従来動作と同一）。削除は danger 規約の error outline へ -->
     <div class="bar">
       <span class="barLabel">デザイン</span>
-      <USelect v-model="selectedDesignId" :items="designItems" class="barSelect" @update:modelValue="onDesignChange" />
+      <USelect v-model="selectedDesignId" :items="designItems" class="w-50" @update:modelValue="onDesignChange" />
       <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
       <UButton color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
     </div>
@@ -1031,7 +1031,7 @@ onUnmounted(() => {
         <div class="canvasBar">
           <label class="chk"><input type="checkbox" v-model="gridSnap" /><span>グリッド吸着</span></label>
           <!-- 2026-12-31: USelect 化（onGridStepChange は point-in-time の hub ミラー＝順序不問） -->
-          <USelect v-model="gridStep" :items="gridStepItems" class="gridSel" @update:modelValue="onGridStepChange" />
+          <USelect v-model="gridStep" :items="gridStepItems" class="w-15" @update:modelValue="onGridStepChange" />
           <span class="muted">mm グリッド</span>
           <span class="muted">表示倍率</span>
           <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomOut">−</UButton>
@@ -1068,7 +1068,7 @@ onUnmounted(() => {
           <label class="chk"><input type="checkbox" v-model="autoCut" /><span>自動カット</span></label>
           <div>
             <UFormField label="印刷方向">
-              <USelect v-model="orientation" :items="orientationItems" class="selSm" />
+              <USelect v-model="orientation" :items="orientationItems" class="min-w-35" />
             </UFormField>
           </div>
         </div>
@@ -1227,7 +1227,7 @@ onUnmounted(() => {
 
         <div class="secLabel">テスト印刷の対象イベント</div>
         <!-- 2026-12-31: USelect 化（loadMappingCols は v-model 反映後の selectedEvent を読む・従来動作と同一） -->
-        <USelect v-model="selectedEvent" :items="eventItems" class="selW" @update:modelValue="loadMappingCols" />
+        <USelect v-model="selectedEvent" :items="eventItems" class="w-full" @update:modelValue="loadMappingCols" />
         <p class="muted testNote">サンプル値でテスト job を印刷キューへ投入します（RUNNER が接続っていれば印刷されます）。</p>
       </aside>
     </div>
@@ -1253,7 +1253,6 @@ onUnmounted(() => {
 .hdrHelp { margin-left: auto; } /* ?（ヘルプ）ボタン・保管ノートと同じ右寄せ（UButton の root に適用） */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
 .barLabel { font-size: 12px; font-weight: 600; margin: 0; }
-.barSelect { width: 200px; } /* USelect の root に適用（幅は従来どおり） */
 
 /* 2カラム（狭い画面では縦積み・hub の @media 980px ミラー） */
 .layout { display: flex; align-items: stretch; gap: 16px; }
@@ -1269,11 +1268,9 @@ onUnmounted(() => {
    2026-12-31: 枠色をセマンティックトークンへ */
 input, select { box-sizing: border-box; padding: 7px; border: 1px solid var(--ui-border); border-radius: 6px; font-size: 13px; }
 .numInput { width: 84px; }
-.selSm { min-width: 140px; }
 .selW { width: 100%; }
 .inpW { width: 100%; }
 .numSm { width: 80px; }
-.gridSel { width: 60px; } /* USelect の root に適用 */
 
 /* 2026-12-31: .btn/.btn-primary/.btn-danger/.btnSmall は UButton へ置換したため削除
    （danger は color="error" variant="outline"・spinner は UButton の :loading へ） */
