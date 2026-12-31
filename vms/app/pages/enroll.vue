@@ -18,7 +18,7 @@ const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
 const loadingForm = ref(false)
 const submitting = ref(false)
-const { toast } = useStatusToast()
+const toast = useToast()
 
 const selectedEvent = ref('')
 // 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）
@@ -74,7 +74,7 @@ function saveEvent(code: string) {
 // 位置づけのため、未設定なら開始をブロックして促す・2026-12-30）。
 function onEventPick(code: string) {
   if (!windowNo.value.trim()) {
-    toast('先に窓口を設定してください（一度で十分・端末に保存されます）', false)
+    toast.add({ title: '先に窓口を設定してください（一度で十分・端末に保存されます）', color: 'error', duration: 7000 })
     return
   }
   selectedEvent.value = code
@@ -108,10 +108,10 @@ async function loadCatalog() {
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
     catalogEntries.value = j.entries ?? []
-    if (catalogEntries.value.length) toast(`catalog: ${catalogEntries.value.length} 件`, true)
-    else toast('catalog にイベント行がありません', false)
+    if (catalogEntries.value.length) toast.add({ title: `catalog: ${catalogEntries.value.length} 件`, color: 'success', duration: 4000 })
+    else toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
   } catch (e) {
-    toast(`catalog 読み込み失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     loadingList.value = false
   }
@@ -138,7 +138,7 @@ async function loadEvent() {
       (sheetNameHint ? all.find((h) => h.sheet === sheetNameHint) : undefined) ??
       all.find((h) => (h.headers ?? []).length > 0)
     if (!first) {
-      toast('シートがありません', false)
+      toast.add({ title: 'シートがありません', color: 'error', duration: 7000 })
       loadingForm.value = false
       return
     }
@@ -147,9 +147,9 @@ async function loadEvent() {
     for (const h of currentHeaders.value) {
       if (h !== numberColumn.value) formValues.value[h] = ''
     }
-    toast(`フォーム準備完了（${currentHeaders.value.length} 列）`, true)
+    toast.add({ title: `フォーム準備完了（${currentHeaders.value.length} 列）`, color: 'success', duration: 4000 })
   } catch (e) {
-    toast(`ヘッダー取得失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `ヘッダー取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     loadingForm.value = false
   }
@@ -166,13 +166,13 @@ async function submit() {
       },
     )
     const label = j.fields?.['よみがな'] || j.fields?.['参加者名'] || ''
-    toast(`登録完了: 受付番号 ${j.number ?? ''}${label ? `（${label}）` : ''} → 印刷キュー投入${j.job?.id ? ` [job ${j.job.id.slice(0, 8)}]` : ''}`, true)
+    toast.add({ title: `登録完了: 受付番号 ${j.number ?? ''}${label ? `（${label}）` : ''} → 印刷キュー投入${j.job?.id ? ` [job ${j.job.id.slice(0, 8)}]` : ''}`, color: 'success', duration: 4000 })
     // フォームをクリア（番号列以外）
     for (const h of currentHeaders.value) {
       if (h !== numberColumn.value) formValues.value[h] = ''
     }
   } catch (e) {
-    toast(`登録失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `登録失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     submitting.value = false
   }
@@ -311,7 +311,7 @@ function carryChipsToForm() {
       if (cur !== undefined && colValues.includes(cur)) formValues.value[col] = ''
     }
   }
-  if (carried > 0) toast(`チップ${carried}件を新規登録フォームに引き継ぎました`, true)
+  if (carried > 0) toast.add({ title: `チップ${carried}件を新規登録フォームに引き継ぎました`, color: 'success', duration: 4000 })
 }
 
 // 「新規登録」タブへの切替でチップを引き継ぐ
@@ -332,14 +332,14 @@ async function doPrint(m: SearchMatch, reprint = false) {
     if (j.status === 'recorded') {
       if (!printedNumbers.value.includes(m.number)) printedNumbers.value = [...printedNumbers.value, m.number]
       const label = reprint ? '再印刷' : '印刷キュー投入'
-      toast(`${label}: 受付番号 ${j.number ?? m.number}${j.message ? `（${j.message}）` : ''}`, true)
+      toast.add({ title: `${label}: 受付番号 ${j.number ?? m.number}${j.message ? `（${j.message}）` : ''}`, color: 'success', duration: 4000 })
     } else if (j.status === 'done') {
-      toast(`記録済みです: ${j.message ?? '印刷済みです'}`, false)
+      toast.add({ title: `記録済みです: ${j.message ?? '印刷済みです'}`, color: 'error', duration: 7000 })
     } else {
-      toast(`見つかりません: ${j.message ?? '該当する受付番号がありません'}`, false)
+      toast.add({ title: `見つかりません: ${j.message ?? '該当する受付番号がありません'}`, color: 'error', duration: 7000 })
     }
   } catch (e) {
-    toast(`印刷失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `印刷失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     printing.value = false
   }
@@ -411,7 +411,12 @@ async function printGroup() {
     if (recorded) parts.push(`${recorded}件 印刷キュー投入`)
     if (done) parts.push(`${done}件 記録済み`)
     if (failed) parts.push(`${failed}件 失敗${failedNumbers.length ? `（${failedNumbers.join('・')}）` : ''}`)
-    toast(`グループ印刷: ${parts.join('・') || '対象なし'}`, recorded > 0 && failed === 0)
+    const printOk = recorded > 0 && failed === 0
+    toast.add({
+      title: `グループ印刷: ${parts.join('・') || '対象なし'}`,
+      color: printOk ? 'success' : 'error',
+      duration: printOk ? 4000 : 7000,
+    })
     await loadPrinted() // 印刷済みバッジを更新
     // 印刷が完了したらグループパネルを閉じる（残って「作業未完」に見えるのを防ぐ・2026-12-29）。
     // 失敗があった時だけパネルを残し、その分やり直せるようにする。
@@ -421,7 +426,7 @@ async function printGroup() {
       groupSelected.value = []
     }
   } catch (e) {
-    toast(`グループ印刷失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `グループ印刷失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     groupPrinting.value = false
   }

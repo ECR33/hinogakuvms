@@ -23,7 +23,7 @@ interface Mapping {
 const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
 const loadingEvent = ref(false)
-const { toast } = useStatusToast()
+const toast = useToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 説明は ? パネルへ、対象名簿シートを開くは ⋯ メニューへ退避。
 const helpOpen = ref(false)
@@ -64,10 +64,10 @@ async function loadCatalog() {
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
     catalogEntries.value = j.entries ?? []
-    if (catalogEntries.value.length) toast(`catalog: ${catalogEntries.value.length} 件のイベント`, true)
-    else toast('catalog にイベント行がありません', false)
+    if (catalogEntries.value.length) toast.add({ title: `catalog: ${catalogEntries.value.length} 件のイベント`, color: 'success', duration: 4000 })
+    else toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
   } catch (e) {
-    toast(`catalog 読み込み失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     loadingList.value = false
   }
@@ -77,7 +77,7 @@ async function loadCatalog() {
     const d = await $fetch<{ designs?: TicketDesignSummary[] }>('/api/designs')
     designs.value = d.designs ?? []
   } catch (e) {
-    toast(`デザイン一覧の読み込み失敗: ${errMsg(e)}（ドロップダウンは「未設定」のみになります）`, false)
+    toast.add({ title: `デザイン一覧の読み込み失敗: ${errMsg(e)}（ドロップダウンは「未設定」のみになります）`, color: 'error', duration: 7000 })
   }
 }
 
@@ -90,7 +90,7 @@ async function loadEvent() {
     headersBySheet.value = {}
     for (const h of j.headers ?? []) headersBySheet.value[h.sheet] = h.headers ?? []
   } catch (e) {
-    toast(`ヘッダー取得失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `ヘッダー取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
     loadingEvent.value = false
     return
   }
@@ -120,7 +120,7 @@ async function loadEvent() {
   const cols = colsOf(sheetName.value)
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
-  toast(`シート ${sheets.value.length} 件・列読込済${note}`, true)
+  toast.add({ title: `シート ${sheets.value.length} 件・列読込済${note}`, color: 'success', duration: 4000 })
   loadingEvent.value = false
 }
 
@@ -156,9 +156,9 @@ async function save() {
         },
       },
     })
-    toast('保存しました（名簿の「設定」タブ）', true)
+    toast.add({ title: '保存しました（名簿の「設定」タブ）', color: 'success', duration: 4000 })
   } catch (e) {
-    toast(`保存失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     saving.value = false
   }

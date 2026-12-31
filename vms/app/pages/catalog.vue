@@ -15,7 +15,7 @@ const entries = ref<CatalogEntry[]>([])
 const catalogSheetId = ref('')
 const saving = ref(false)
 const loading = ref(false)
-const { toast } = useStatusToast()
+const toast = useToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 前提説明は ? パネルへ、再読込・catalog シートを開くは ⋯ メニューへ退避。
 const helpOpen = ref(false)
@@ -63,10 +63,10 @@ async function loadCatalog() {
     const j = await $fetch<{ entries?: CatalogEntry[]; note?: string; catalogSpreadsheetId?: string }>('/api/catalog')
     entries.value = j.entries ?? []
     catalogSheetId.value = (j.catalogSpreadsheetId ?? '').trim()
-    if (entries.value.length) toast(`${entries.value.length} 件のイベント`, true)
-    else toast(j.note ?? 'catalog に行がありません', false)
+    if (entries.value.length) toast.add({ title: `${entries.value.length} 件のイベント`, color: 'success', duration: 4000 })
+    else toast.add({ title: j.note ?? 'catalog に行がありません', color: 'error', duration: 7000 })
   } catch (e) {
-    toast(`一覧取得失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `一覧取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     loading.value = false
   }
@@ -90,13 +90,13 @@ async function save() {
         },
       },
     )
-    toast(`保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''}`, true)
+    toast.add({ title: `保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''}`, color: 'success', duration: 4000 })
     await loadCatalog()
     fCode.value = ''
     fSheet.value = ''
     fTitle.value = ''
   } catch (e) {
-    toast(`保存失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     saving.value = false
   }
@@ -120,10 +120,10 @@ async function removeEntry(e: CatalogEntry) {
       method: 'DELETE',
       query: { eventCode: e.eventCode },
     })
-    toast(`削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）`, true)
+    toast.add({ title: `削除完了: ${e.eventCode}（シート ${j.deletedRow ?? '?'} 行目）`, color: 'success', duration: 4000 })
     await loadCatalog()
   } catch (err) {
-    toast(`削除失敗: ${errMsg(err)}`, false)
+    toast.add({ title: `削除失敗: ${errMsg(err)}`, color: 'error', duration: 7000 })
   } finally {
     saving.value = false
   }

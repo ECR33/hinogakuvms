@@ -81,7 +81,7 @@ interface EditorGraphic {
   cornerRadiusMm: number
 }
 
-const { toast } = useStatusToast()
+const toast = useToast()
 
 // ---- 定数（hub と同一値） ----
 const PX_PORTRAIT = 8
@@ -174,16 +174,16 @@ function restoreSnap(s: string) {
   syncPanels()
 }
 function doUndo() {
-  if (!undoStack.value.length) { toast("元に戻せる操作がありません", false); return }
+  if (!undoStack.value.length) { toast.add({ title: "元に戻せる操作がありません", color: 'error', duration: 7000 }); return }
   redoStack.value.push(snapDesign())
   restoreSnap(undoStack.value.pop()!)
-  toast("1 操作元に戻しました（Ctrl+Shift+Z でやり直し可）", true)
+  toast.add({ title: "1 操作元に戻しました（Ctrl+Shift+Z でやり直し可）", color: 'success', duration: 4000 })
 }
 function doRedo() {
-  if (!redoStack.value.length) { toast("やり直せる操作がありません", false); return }
+  if (!redoStack.value.length) { toast.add({ title: "やり直せる操作がありません", color: 'error', duration: 7000 }); return }
   undoStack.value.push(snapDesign())
   restoreSnap(redoStack.value.pop()!)
-  toast("1 操作やり直しました", true)
+  toast.add({ title: "1 操作やり直しました", color: 'success', duration: 4000 })
 }
 function onKeydown(e: KeyboardEvent) {
   if (!(e.ctrlKey || e.metaKey)) return
@@ -856,14 +856,14 @@ async function loadDesigns() {
   try {
     const res = await $fetch<{ designs?: TicketDesign[] }>("/api/designs")
     designs.value = res.designs ?? []
-    toast(`designs: ${designs.value.length} 件`, true)
+    toast.add({ title: `designs: ${designs.value.length} 件`, color: 'success', duration: 4000 })
     // hub ミラー: 一覧があれば先頭を選択（保存/削除後の再読込も同じ経路）
     if (designs.value.length) {
       selectedDesignId.value = designs.value[0]!.id
       selectDesign(designs.value[0]!.id)
     }
   } catch (e) {
-    toast(`デザイン取得失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `デザイン取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   }
 }
 function selectDesign(id: string) {
@@ -881,24 +881,24 @@ async function save() {
   busySave.value = true
   try {
     const res = await $fetch<{ result?: string }>("/api/designs", { method: "POST", body: { design: collectDesign() } })
-    toast(`保存しました（designs タブ・${res.result ?? ""}）`, true)
+    toast.add({ title: `保存しました（designs タブ・${res.result ?? ""}）`, color: 'success', duration: 4000 })
     await loadDesigns()
   } catch (e) {
-    toast(`保存失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     busySave.value = false
   }
 }
 async function delDesign() {
   const id = designId.value.trim()
-  if (!id) { toast("削除するデザインを選択してください", false); return }
+  if (!id) { toast.add({ title: "削除するデザインを選択してください", color: 'error', duration: 7000 }); return }
   busyDelete.value = true
   try {
     await $fetch("/api/designs?id=" + encodeURIComponent(id), { method: "DELETE" })
-    toast("削除しました", true)
+    toast.add({ title: "削除しました", color: 'success', duration: 4000 })
     await loadDesigns()
   } catch (e) {
-    toast(`削除失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `削除失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     busyDelete.value = false
   }
@@ -907,10 +907,10 @@ async function loadEvents() {
   try {
     const res = await $fetch<{ entries?: CatalogEntry[] }>("/api/catalog")
     catalogEvents.value = res.entries ?? []
-    toast(`イベント: ${catalogEvents.value.length} 件`, true)
+    toast.add({ title: `イベント: ${catalogEvents.value.length} 件`, color: 'success', duration: 4000 })
     await loadMappingCols()
   } catch (e) {
-    toast(`catalog 読み込み失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   }
 }
 async function loadMappingCols() {
@@ -925,13 +925,13 @@ async function loadMappingCols() {
 }
 async function testPrint() {
   const ev = selectedEvent.value
-  if (!ev) { toast("（設定）テスト印刷の対象イベントを選択してください", false); return }
+  if (!ev) { toast.add({ title: "（設定）テスト印刷の対象イベントを選択してください", color: 'error', duration: 7000 }); return }
   busyTest.value = true
   try {
     const res = await $fetch<{ job?: { id: string } }>("/api/designs/test", { method: "POST", body: { eventId: ev, design: collectDesign() } })
-    toast(`テスト job を投入しました（job ${res.job?.id ? res.job.id.slice(0, 8) : "?"}）`, true)
+    toast.add({ title: `テスト job を投入しました（job ${res.job?.id ? res.job.id.slice(0, 8) : "?"}）`, color: 'success', duration: 4000 })
   } catch (e) {
-    toast(`テスト印刷投入失敗: ${errMsg(e)}`, false)
+    toast.add({ title: `テスト印刷投入失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     busyTest.value = false
   }
