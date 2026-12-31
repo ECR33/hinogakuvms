@@ -18,6 +18,14 @@ export function useToast() {
       wrap.className = 'toastWrap'
       document.body.appendChild(wrap)
     }
+    // モバイルのbottom位置は **JS（matchMedia）でも保証する**（2026-12-31）。
+    // CSS 側は @media (max-width:639px) で defined だが、minify 後の範囲構文
+    // （@media (width<=639px) 等）を解釈しない古いブラウザでは効かず、
+    // タブバーと重なって「画面下端ではみ出す」事故が再発し得た。matchMedia は
+    // 全ブラウザ対応（MQ3）なので、ここで inline style により同じoffsetを担保する
+    // （デスクトップでは ''＝CSS 既定の bottom:14px に戻す。resize にも追従）。
+    const mobile = window.matchMedia('(max-width: 639px)').matches
+    wrap.style.bottom = mobile ? 'calc(60px + env(safe-area-inset-bottom, 0px))' : ''
     // stacking 上限（2026-12-31）: 3 件を超えたら最古を即削除して画面覆いを防ぐ。
     // （CSS 側 .toastWrap の max-height:40vh と二重の安全策。長い一覧画面での重なり対策。）
     while (wrap.children.length >= 3) {
