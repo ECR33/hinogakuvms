@@ -18,7 +18,7 @@ export async function loadBackend(name) {
   switch (name) {
     case "mock":
       return mock;
-    // case "brother": return (await import("./brother.mjs")).default;  // 実機導入時
+    case "brother": return (await import("./brother.mjs")).default;  // 実機（P5）
     default:
       throw new Error(`未知の PRINT_BACKEND: ${name}（mock を使用してください）`);
   }
