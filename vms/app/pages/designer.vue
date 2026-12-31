@@ -137,6 +137,22 @@ const fieldKeys = computed(() => {
   return all
 })
 
+// ---- USelect 用の items（2026-12-31・Nuxt UI ネイティブ化: ライブラリ prop 用の tiny computed のみ） ----
+// デザイン一覧・イベント一覧・グリッド幅・印刷方向。値は従来 select と同一（label/value）。
+const designItems = computed(() => designs.value.map((d) => ({ label: d.id, value: d.id })))
+const eventItems = computed(() => catalogEvents.value.map((e) => ({ label: e.eventCode, value: e.eventCode })))
+const gridStepItems = [
+  { label: "1", value: 1 },
+  { label: "2", value: 2 },
+  { label: "5", value: 5 },
+  { label: "10", value: 10 },
+]
+// orientation は "portrait" | "landscape" 固定のため value をリテラル型にする（v-model の型整合用）
+const orientationItems = [
+  { label: "縦（portrait）", value: "portrait" as const },
+  { label: "横長（landscape）", value: "landscape" as const },
+]
+
 // ---- 処理中フラグ（スピナー＋disabled・多重クリック防止） ----
 const busySave = ref(false)
 const busyTest = ref(false)
@@ -964,65 +980,63 @@ onUnmounted(() => {
 
 <template>
   <div class="designerWrap">
-    <!-- header: id/name＋保存＋テスト印刷 -->
+    <!-- header: id/name＋保存＋テスト印刷
+         2026-12-31: Nuxt UI ネイティブ化（UFormField/UInput・UButton の loading・セマンティックカラー） -->
     <div class="hdr">
       <span class="hdrTitle">DESIGNER — 券面デザイン</span>
-      <span class="hdrField">
-        <span class="hdrLabel">id（英数・-・_）</span>
-        <input v-model="designId" class="hdrInput" placeholder="default" />
-      </span>
-      <span class="hdrField">
-        <span class="hdrLabel">name（表示名）</span>
-        <input v-model="designName" class="hdrInput" placeholder="デフォルト券面" />
-      </span>
-      <button class="btn-primary" :disabled="busySave" @click="save">
-        <span v-if="busySave" class="spinner mr-1" aria-hidden="true" />{{ busySave ? "処理中…" : "保存" }}
-      </button>
-      <button class="btn" :disabled="busyTest" @click="testPrint">
-        <span v-if="busyTest" class="spinner mr-1" aria-hidden="true" />{{ busyTest ? "処理中…" : "テスト印刷" }}
-      </button>
-      <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない -->
-      <button
-        class="btn btnSmall hdrHelp"
+      <UFormField label="id（英数・-・_）">
+        <UInput v-model="designId" placeholder="default" class="w-[150px]" />
+      </UFormField>
+      <UFormField label="name（表示名）">
+        <UInput v-model="designName" placeholder="デフォルト券面" class="w-[150px]" />
+      </UFormField>
+      <!-- spinner span は UButton の :loading（内蔵スピナー・disabled も同時に担保）へ
+           ラベルの 処理中…／通常 の条件分岐は従来どおり残す -->
+      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : "保存" }}</UButton>
+      <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
+      <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
+           2026-12-31: ? トリガーは index.vue と同じ流儀（ghost・xs・右寄せは hdrHelp 維持） -->
+      <UButton
+        class="hdrHelp"
+        variant="ghost"
+        color="neutral"
+        size="xs"
         :aria-expanded="helpOpen"
         title="使い方の説明"
         @click="helpOpen = !helpOpen"
-      >?</button>
+      >?</UButton>
     </div>
-    <div v-if="helpOpen" class="hdr">
-      <span class="muted">designs タブ保管・印刷時に print_job へ同梱</span>
-      <button class="btn btnSmall hdrHelp" @click="helpOpen = false">閉じる</button>
-    </div>
+    <!-- ? ヘルプパネル: 既定閉・? で開閉・閉じるボタンで閉（振る舞いは不変）
+         2026-12-31: UCard 化（index.vue のヘルプパネルと同じ流儀・text-muted 本文＋outline 閉じる） -->
+    <UCard v-if="helpOpen" class="mb-3">
+      <p class="text-xs text-muted">designs タブ保管・印刷時に print_job へ同梱</p>
+      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
+    </UCard>
 
-    <!-- デザインバー: 選択・新規・削除 -->
+    <!-- デザインバー: 選択・新規・削除
+         2026-12-31: USelect 化（v-model の反映は @update:modelValue より先＝onDesignChange は
+         更新後の selectedDesignId を読む・従来動作と同一）。削除は danger 規約の error outline へ -->
     <div class="bar">
       <span class="barLabel">デザイン</span>
-      <select v-model="selectedDesignId" class="barSelect" @change="onDesignChange">
-        <option v-for="d in designs" :key="d.id" :value="d.id">{{ d.id }}</option>
-      </select>
-      <button class="btn" @click="newDesign">新規</button>
-      <button class="btn-danger" :disabled="busyDelete" @click="delDesign">
-        <span v-if="busyDelete" class="spinner mr-1" aria-hidden="true" />{{ busyDelete ? "処理中…" : "削除" }}
-      </button>
+      <USelect v-model="selectedDesignId" :items="designItems" class="barSelect" @update:modelValue="onDesignChange" />
+      <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
+      <UButton color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
     </div>
 
     <div class="layout">
-      <!-- 左: キャンバス（券面プレビュー＋ドラッグ配置） -->
+      <!-- 左: キャンバス（券面プレビュー＋ドラッグ配置）
+           券面 artwork（.ticket/.tbox/.tgraphic の色）はミラーのまま据え置き（2026-12-31 変換規約） -->
       <div v-show="canvasVisible" class="canvas">
         <div class="secLabel">プレビュー（ボックスをドラッグで配置・重なりは同一点を再クリックで奥の対象へ・approximate）</div>
         <div class="canvasBar">
           <label class="chk"><input type="checkbox" v-model="gridSnap" /><span>グリッド吸着</span></label>
-          <select v-model.number="gridStep" class="gridSel" @change="onGridStepChange">
-            <option :value="1">1</option>
-            <option :value="2">2</option>
-            <option :value="5">5</option>
-            <option :value="10">10</option>
-          </select>
+          <!-- 2026-12-31: USelect 化（onGridStepChange は point-in-time の hub ミラー＝順序不問） -->
+          <USelect v-model="gridStep" :items="gridStepItems" class="gridSel" @update:modelValue="onGridStepChange" />
           <span class="muted">mm グリッド</span>
           <span class="muted">表示倍率</span>
-          <button class="btn btnSmall" :disabled="fitWidth" @click="zoomOut">−</button>
+          <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomOut">−</UButton>
           <span class="muted">{{ zoomLabel }}</span>
-          <button class="btn btnSmall" :disabled="fitWidth" @click="zoomIn">＋</button>
+          <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomIn">＋</UButton>
           <label class="chk"><input type="checkbox" v-model="fitWidth" /><span>横幅に fit</span></label>
         </div>
         <!-- 選択メッセージ行: 行数固定・常時領域予約（券面位置をクリック間で不変に保つ） -->
@@ -1044,35 +1058,39 @@ onUnmounted(() => {
       <aside v-show="canvasVisible" class="aside">
         <div class="secLabel">ラベル設定</div>
         <div class="rowGrid">
+          <!-- 2026-12-31: UFormField/UInput・USelect 化（v-model のみ・ロジック不変） -->
           <div>
-            <label class="lbl">ラベル幅 (mm)</label>
-            <input type="number" v-model="labelWidth" class="numInput" />
+            <UFormField label="ラベル幅 (mm)">
+              <UInput type="number" v-model="labelWidth" class="numInput" />
+            </UFormField>
           </div>
           <label class="chk"><input type="checkbox" v-model="continuous" /><span>連続用紙</span></label>
           <label class="chk"><input type="checkbox" v-model="autoCut" /><span>自動カット</span></label>
           <div>
-            <label class="lbl">印刷方向</label>
-            <select v-model="orientation" class="selSm">
-              <option value="portrait">縦（portrait）</option>
-              <option value="landscape">横長（landscape）</option>
-            </select>
+            <UFormField label="印刷方向">
+              <USelect v-model="orientation" :items="orientationItems" class="selSm" />
+            </UFormField>
           </div>
         </div>
 
         <div class="secLabel">文字サイズ（名前 → mm）</div>
-        <!-- 概要（読み取り専用）は常時表示・編集パネルは既定非表示でトグルから表示 -->
+        <!-- 概要（読み取り専用）は常時表示・編集パネルは既定非表示でトグルから表示
+             2026-12-31: 入力欄は onSizeName/onSizeMm が e.target.value を読むためネイティブ input を
+             維持（UInput 化はハンドラ修正が必要＝データロジック不変の規約に抵触） -->
         <div v-show="!sizePanelOpen" class="muted">{{ sizeSummaryText }}</div>
         <div v-show="sizePanelOpen">
           <div v-for="(s, i) in sizes" :key="i" class="sizeRow">
             <input :value="s.name" placeholder="名前" class="sizeName" @input="onSizeName($event, i)" />
             <input type="number" :value="s.mm" class="sizeMm" @input="onSizeMm($event, i)" />
-            <button class="btn btnSmall" @click="removeSize(i)">削除</button>
+            <UButton size="sm" variant="outline" color="neutral" @click="removeSize(i)">削除</UButton>
           </div>
         </div>
-        <!-- 操作行: 同一行・gap 10px・flex:1 なし＝自然幅（折叠＋操作行のレイアウト規約・2026-12-27） -->
+        <!-- 操作行: 同一行・gap 10px・flex:1 なし＝自然幅（折叠＋操作行のレイアウト規約・2026-12-27）
+             2026-12-31: UButton 化しても .sizeBtnRow button（flex:0 0 auto）は <button> 要素に一致し
+             続けるため自然幅・同一行を維持。toggle は panel/概要/サイズ追加の hidden を一括切替（不変） -->
         <div class="sizeBtnRow">
-          <button v-show="sizePanelOpen" class="btn btnSmall" @click="addSize">サイズ追加</button>
-          <button class="btn btnSmall" @click="toggleSizePanel">{{ sizePanelOpen ? "編集を閉じる" : "サイズを編集" }}</button>
+          <UButton v-show="sizePanelOpen" size="sm" variant="outline" color="neutral" @click="addSize">サイズ追加</UButton>
+          <UButton size="sm" variant="outline" color="neutral" @click="toggleSizePanel">{{ sizePanelOpen ? "編集を閉じる" : "サイズを編集" }}</UButton>
         </div>
 
         <div class="secLabel">券面項目（ボックス）— リストから選択・重なり後も選べる</div>
@@ -1082,11 +1100,16 @@ onUnmounted(() => {
             <span class="txt">{{ rowPreview(r) }}</span>
           </div>
         </div>
+        <!-- 2026-12-31: UButton 化（.btnRow button の flex:1 は UButton の <button> に一致・
+             justify-center で従来の中央寄せを維持・danger は error outline 規約） -->
         <div class="btnRow">
-          <button class="btn btnSmall" @click="addRow">＋ 行追加</button>
-          <button class="btn-danger btnSmall" :disabled="selectedIdx === null" @click="delRow">選択を削除</button>
+          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addRow">＋ 行追加</UButton>
+          <UButton size="sm" color="error" variant="outline" class="justify-center" :disabled="selectedIdx === null" @click="delRow">選択を削除</UButton>
         </div>
 
+        <!-- 詳細パネル: 非制御入力（data-in＋syncPanels の el.value 直書き＋on* が e.target を読む）
+             のためネイティブ input/select/checkbox を維持（2026-12-31・hub renderDetailPanel ミラー。
+             UInput/USelect 化はハンドラと syncPanels の修正が必要＝データロジック不変の規約に抵触） -->
         <div v-if="selRow" class="secLabel">選択中の項目 — 詳細</div>
         <div v-if="selRow" ref="detailEl" class="detailPanel">
           <div class="detailGroup">
@@ -1159,10 +1182,11 @@ onUnmounted(() => {
         </div>
 
         <div class="secLabel">グラフィック（線／枠）— 区切り線・枠・角丸（実印刷は P4 でラスタ描画）</div>
+        <!-- 2026-12-31: UButton 化（行の btnRow と同じ流儀・danger は error outline） -->
         <div class="btnRow">
-          <button class="btn btnSmall" @click="addLine">＋ 線</button>
-          <button class="btn btnSmall" @click="addBox">＋ 枠（box）</button>
-          <button class="btn-danger btnSmall" :disabled="selectedGIdx === null" @click="delGraphic">選択を削除</button>
+          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addLine">＋ 線</UButton>
+          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addBox">＋ 枠（box）</UButton>
+          <UButton size="sm" color="error" variant="outline" class="justify-center" :disabled="selectedGIdx === null" @click="delGraphic">選択を削除</UButton>
         </div>
         <div class="boxList">
           <div v-for="(g, gi) in graphics" :key="'g' + gi" class="boxItem" :class="{ selRow: selectedGIdx === gi }" @click="selectGraphic(gi)">
@@ -1170,6 +1194,7 @@ onUnmounted(() => {
             <span class="txt">{{ graphicSummary(g) }}</span>
           </div>
         </div>
+        <!-- graphic 詳細も同様: 非制御入力のためネイティブ維持（上記 selRow 詳細の注記と同一・2026-12-31） -->
         <div v-if="selG" class="secLabel">選択中の graphic — 詳細</div>
         <div v-if="selG" ref="graphicDetailEl" class="detailPanel">
           <div class="detailGroup">
@@ -1201,9 +1226,8 @@ onUnmounted(() => {
         </div>
 
         <div class="secLabel">テスト印刷の対象イベント</div>
-        <select v-model="selectedEvent" class="selW" @change="loadMappingCols">
-          <option v-for="e in catalogEvents" :key="e.eventCode" :value="e.eventCode">{{ e.eventCode }}</option>
-        </select>
+        <!-- 2026-12-31: USelect 化（loadMappingCols は v-model 反映後の selectedEvent を読む・従来動作と同一） -->
+        <USelect v-model="selectedEvent" :items="eventItems" class="selW" @update:modelValue="loadMappingCols" />
         <p class="muted testNote">サンプル値でテスト job を印刷キューへ投入します（RUNNER が接続っていれば印刷されます）。</p>
       </aside>
     </div>
@@ -1216,78 +1240,81 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.designerWrap { padding: 20px 0; max-width: 1240px; margin: 0 auto; color: #222; }
+/* 2026-12-31: Nuxt UI ネイティブ化に伴い、アプリ側の面・枠・文字色をセマンティックトークン
+   （--ui-*）へ。券面 artwork（.ticket 等）は hub ミラーのため据え置き。 */
+.designerWrap { padding: 20px 0; max-width: 1240px; margin: 0 auto; }
 
-/* header / デザインバー（hub の .header/.bar ミラー） */
-.hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+/* header / デザインバー（hub の .header/.bar ミラー）
+   2026-12-31: bg-white→bg-elevated・border-gray→border-default 相当。
+   .hdrField/.hdrLabel/.hdrInput は UFormField/UInput 化により不要となり削除 */
+.hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
 .hdrTitle { font-size: 18px; font-weight: 700; margin-right: 4px; }
-.hdrField { display: flex; flex-direction: column; gap: 2px; }
-.hdrLabel { font-size: 11px; font-weight: 600; color: #555; }
-.hdrInput { width: 150px; padding: 6px; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; }
 .hdrNote { margin-left: auto; }
-.hdrHelp { margin-left: auto; } /* ?（ヘルプ）ボタン・保管ノートと同じ右寄せ */
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
+.hdrHelp { margin-left: auto; } /* ?（ヘルプ）ボタン・保管ノートと同じ右寄せ（UButton の root に適用） */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
 .barLabel { font-size: 12px; font-weight: 600; margin: 0; }
-.barSelect { width: 200px; }
+.barSelect { width: 200px; } /* USelect の root に適用（幅は従来どおり） */
 
 /* 2カラム（狭い画面では縦積み・hub の @media 980px ミラー） */
 .layout { display: flex; align-items: stretch; gap: 16px; }
-.canvas { flex: 1 1 0; min-width: 0; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; }
-.aside { flex: 0 0 auto; width: 430px; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 16px; }
+.canvas { flex: 1 1 0; min-width: 0; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 16px; }
+.aside { flex: 0 0 auto; width: 430px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 16px; }
 @media (max-width: 980px) { .layout { flex-direction: column; } .aside { width: 100%; } }
 
-.secLabel { font-size: 13px; font-weight: 700; color: #444; margin: 14px 0 8px; border-bottom: 1px solid #eee; padding-bottom: 4px; }
+.secLabel { font-size: 13px; font-weight: 700; color: var(--ui-text-highlighted); margin: 14px 0 8px; border-bottom: 1px solid var(--ui-border-muted); padding-bottom: 4px; }
 .lbl { display: block; margin-bottom: 4px; font-weight: 600; font-size: 12px; }
-.muted { color: #666; font-size: 11px; }
+.muted { color: var(--ui-text-muted); font-size: 11px; }
 
-/* 入力（hub の select,input ミラー） */
-input, select { box-sizing: border-box; padding: 7px; border: 1px solid #bbb; border-radius: 6px; font-size: 13px; }
+/* 入力（hub の select,input ミラー・詳細パネル等のネイティブ入力用）
+   2026-12-31: 枠色をセマンティックトークンへ */
+input, select { box-sizing: border-box; padding: 7px; border: 1px solid var(--ui-border); border-radius: 6px; font-size: 13px; }
 .numInput { width: 84px; }
 .selSm { min-width: 140px; }
 .selW { width: 100%; }
 .inpW { width: 100%; }
 .numSm { width: 80px; }
-.gridSel { width: 60px; }
+.gridSel { width: 60px; } /* USelect の root に適用 */
 
-/* ボタン: vms の .btn/.btn-primary＋danger（hub の .danger 赤）＋小サイズ */
-.btn-danger { background: #b02a2a; color: #fff; border: none; border-radius: 6px; padding: 9px 16px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.btn-danger:hover { background: #8f2222; }
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
-.btnSmall { padding: 6px 10px; font-size: 13px; }
+/* 2026-12-31: .btn/.btn-primary/.btn-danger/.btnSmall は UButton へ置換したため削除
+   （danger は color="error" variant="outline"・spinner は UButton の :loading へ） */
 
 .rowGrid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
 .chk { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; }
 .chk input { width: auto; margin: 0; }
 .chk span { margin: 0; }
 
-/* ボックスリスト＋選択中1件の詳細パネル（hub ミラー） */
-.boxList { border: 1px solid #eee; border-radius: 6px; margin-bottom: 8px; max-height: 230px; overflow: auto; }
-.boxItem { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid #f4f4f4; cursor: pointer; font-size: 13px; }
+/* ボックスリスト＋選択中1件の詳細パネル（hub ミラー）
+   2026-12-31: 灰系の枠・文字色をセマンティックトークンへ（選択時の青系アクセントは据え置き） */
+.boxList { border: 1px solid var(--ui-border-muted); border-radius: 6px; margin-bottom: 8px; max-height: 230px; overflow: auto; }
+.boxItem { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--ui-border-muted); cursor: pointer; font-size: 13px; }
 .boxItem:last-child { border-bottom: none; }
-.boxItem .num { font-weight: 700; color: #888; flex: 0 0 auto; }
+.boxItem .num { font-weight: 700; color: var(--ui-text-muted); flex: 0 0 auto; }
 .boxItem .txt { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .boxItem.selRow { background: #eef4ff; }
 .boxItem.selRow .num { color: #2563eb; }
-.detailPanel { border: 1px dashed #ccc; border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+.detailPanel { border: 1px dashed var(--ui-border-muted); border-radius: 6px; padding: 10px; margin-bottom: 10px; }
 .detailGroup { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .detailGroup:last-child { margin-bottom: 0; }
 .detailGroup > div { flex: 1; min-width: 105px; }
 .detailGroup select, .detailGroup input { width: 100%; }
 .btnRow { display: flex; gap: 8px; margin-bottom: 8px; }
-.btnRow button { flex: 1; }
+.btnRow button { flex: 1; } /* UButton の root <button> にも一致（2026-12-31） */
 
-/* 文字サイズ: 操作行は gap 10px・flex:1 なし＝自然幅（折叠＋操作行のレイアウト規約） */
+/* 文字サイズ: 操作行は gap 10px・flex:1 なし＝自然幅（折叠＋操作行のレイアウト規約）
+   2026-12-31: UButton 化しても .sizeBtnRow button は <button> 要素に一致し自然幅を維持 */
 .sizeRow { display: flex; gap: 8px; margin-bottom: 8px; }
 .sizeName { flex: 1; }
 .sizeMm { flex: 0 0 auto; width: 80px; }
 .sizeBtnRow { display: flex; gap: 10px; margin: 10px 0; }
-.sizeBtnRow button { flex: 0 0 auto; }
+.sizeBtnRow button { flex: 0 0 auto; } /* 縦積み化・flex:1 付与は行わない（過去事故の再発防止） */
 
 /* キャンバスバー・選択メッセージ行（行数固定・常時領域予約） */
 .canvasBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
 .selLine { display: block; min-height: 1.6em; line-height: 1.6em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 6px; }
 
-/* 券面キャンバス（hub の .ticketWrap/.ticket/.tbox/.tgraphic ミラー） */
+/* 券面キャンバス（hub の .ticketWrap/.ticket/.tbox/.tgraphic ミラー）
+   2026-12-31: 券面 artwork・選択ハイライトの色はミラーのまま据え置き（変換規約: プレビューの
+   artwork は app chrome に影響しないため置換しない） */
 .ticketWrap { overflow: auto; max-width: 100%; padding: 6px 0; }
 .ticket { position: relative; border: 2px solid #333; background: #fff; }
 .tbox { position: absolute; white-space: nowrap; border: 1px solid transparent; cursor: grab; user-select: none; box-sizing: border-box; padding: 0 4px; background: transparent; }
@@ -1298,6 +1325,6 @@ input, select { box-sizing: border-box; padding: 7px; border: 1px solid #bbb; bo
 /* 選択ハイライトは半透明に（重なり時に下のテキストが透けて見える） */
 .tbox.sel { border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.15); }
 .tbox:active { cursor: grabbing; }
-.totalH { font-size: 12px; font-weight: 600; margin-top: 10px; color: #333; }
+.totalH { font-size: 12px; font-weight: 600; margin-top: 10px; color: var(--ui-text-highlighted); }
 .testNote { margin-top: 8px; }
 </style>

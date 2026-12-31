@@ -61,95 +61,92 @@ watch(loggedIn, (v) => {
 
 <template>
   <div class="mx-auto max-w-2xl pt-10">
-    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明文は ?（ヘルプ）パネルへ退避 -->
+    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明文は ?（ヘルプ）パネルへ退避。
+         2026-12-31: Nuxt UI ネイティブ化（UButton/UCard/UBadge・セマンティックカラー） -->
     <div class="mb-4 flex items-start justify-between gap-x-3">
-      <h1 class="text-xl font-semibold text-gray-900">Hinogaku VMS — 受付管理（役員）</h1>
-      <button
-        class="btn px-2 py-1"
+      <h1 class="text-xl font-semibold text-highlighted">Hinogaku VMS — 受付管理（役員）</h1>
+      <UButton
+        variant="ghost"
+        color="neutral"
+        size="xs"
         :aria-expanded="helpOpen"
         title="使い方の説明"
         @click="helpOpen = !helpOpen"
-      >?</button>
+      >?</UButton>
     </div>
-    <div v-if="helpOpen" class="card mb-4">
-      <p class="text-xs text-gray-600">
+    <UCard v-if="helpOpen" class="mb-4">
+      <p class="text-xs text-muted">
         slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
       </p>
-      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
-    </div>
+      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
+    </UCard>
 
-    <div v-if="!loggedIn" class="card">
-      <p class="mb-3 text-sm text-gray-700">役員としてログインしてください</p>
-      <button class="btn-primary" :disabled="busy" @click="login">
-        <span v-if="busy" class="spinner mr-1" aria-hidden="true" />{{ busy ? 'ログイン処理中…' : 'Google でログイン' }}
-      </button>
-    </div>
+    <UCard v-if="!loggedIn">
+      <p class="mb-3 text-sm text-highlighted">役員としてログインしてください</p>
+      <UButton :loading="busy" @click="login">{{ busy ? 'ログイン処理中…' : 'Google でログイン' }}</UButton>
+    </UCard>
 
     <div v-else>
-      <p class="mb-4 text-sm text-gray-700">
+      <p class="mb-4 text-sm text-highlighted">
         ログイン中: <span class="font-semibold">{{ email }}</span>
-        <NuxtLink to="/login" class="ml-2 text-xs text-gray-500 underline">（再ログイン）</NuxtLink>
+        <NuxtLink to="/login" class="ml-2 text-xs text-muted underline">（再ログイン）</NuxtLink>
       </p>
 
       <!-- イベント毎の準備状況（C・2026-12-28）: 状況表示＋イベント別リンク -->
-      <div class="card mb-4">
-        <h2 class="mb-1 text-sm font-semibold text-gray-800">イベントの準備</h2>
-        <p class="mb-3 text-xs text-gray-500">open なイベント毎の準備状況。✗ は未設定です（MAPPER へ設定してください）。</p>
+      <UCard class="mb-4">
+        <h2 class="mb-1 text-sm font-semibold text-highlighted">イベントの準備</h2>
+        <p class="mb-3 text-xs text-muted">open なイベント毎の準備状況。✗ は未設定です（MAPPER へ設定してください）。</p>
 
-        <p v-if="loadingConsole" class="mb-2 text-xs text-gray-500">
-          <span class="spinner mr-1" aria-hidden="true" />準備状況を確認しています…
-        </p>
-        <p v-else-if="consoleError" class="mb-2 text-xs text-red-700">
+        <p v-if="loadingConsole" class="mb-2 text-xs text-muted">準備状況を確認しています…</p>
+        <p v-else-if="consoleError" class="mb-2 text-xs text-error">
           {{ consoleError }}
-          <button class="btn ml-2 py-1 px-2 text-[11px]" @click="loadConsole">再試行</button>
+          <UButton class="ml-2" size="xs" variant="outline" color="neutral" @click="loadConsole">再試行</UButton>
         </p>
 
-        <div v-for="ev in eventStatuses" :key="ev.eventCode" class="mb-2 rounded border border-gray-200 p-2">
+        <div v-for="ev in eventStatuses" :key="ev.eventCode" class="mb-2 rounded border border-default bg-muted p-2">
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span class="text-xs font-semibold text-gray-800">
-              {{ ev.eventCode }}<span v-if="ev.title" class="ml-1 font-normal text-gray-500">— {{ ev.title }}</span>
+            <span class="text-xs font-semibold text-highlighted">
+              {{ ev.eventCode }}<span v-if="ev.title" class="ml-1 font-normal text-muted">— {{ ev.title }}</span>
             </span>
             <span class="flex items-center gap-1">
-              <span
-                class="rounded px-1.5 py-0.5 text-[10px]"
-                :class="ev.mappingOk ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'"
-              >{{ ev.mappingOk ? 'マッピング ✓' : 'マッピング未設定 ✗' }}</span>
-              <span
-                class="rounded px-1.5 py-0.5 text-[10px]"
-                :class="ev.designOk ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
-              >{{ ev.designOk ? 'デザイン ✓' : 'デザイン未選択' }}</span>
+              <UBadge :color="ev.mappingOk ? 'success' : 'error'" variant="subtle" size="xs">
+                {{ ev.mappingOk ? 'マッピング ✓' : 'マッピング未設定 ✗' }}
+              </UBadge>
+              <UBadge :color="ev.designOk ? 'success' : 'neutral'" variant="subtle" size="xs">
+                {{ ev.designOk ? 'デザイン ✓' : 'デザイン未選択' }}
+              </UBadge>
             </span>
           </div>
           <div class="mt-1 flex flex-wrap gap-1">
-            <!-- アプリ内ページへの遷移は同一タブ（矢印なし）。↗ は「別タブで開く外部リンク」
-                 （Google Spreadsheet 等）专用の印として統一（2026-12-28 ユーザー指摘で不統一を修正） -->
-            <NuxtLink :to="`/mapper?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">MAPPER で設定</NuxtLink>
-            <NuxtLink to="/designer" class="btn py-1 px-2 text-[11px]">デザイナー</NuxtLink>
-            <NuxtLink :to="`/enroll?event=${ev.eventCode}`" class="btn py-1 px-2 text-[11px]">受付</NuxtLink>
+            <!-- アプリ内ページへの遷移は同一タブ。外部リンク（↗）はライブラリの自動アイコンに任せる。
+                 2026-12-31: UButton(:to) へ（NuxtLink＋自作 .btn の廃止） -->
+            <UButton :to="`/mapper?event=${ev.eventCode}`" size="xs" variant="outline" color="neutral">MAPPER で設定</UButton>
+            <UButton to="/designer" size="xs" variant="outline" color="neutral">デザイナー</UButton>
+            <UButton :to="`/enroll?event=${ev.eventCode}`" size="xs" variant="outline" color="neutral">受付</UButton>
           </div>
         </div>
 
-        <p v-if="!loadingConsole && !consoleError && !eventStatuses.length" class="mb-2 text-xs text-gray-500">
+        <p v-if="!loadingConsole && !consoleError && !eventStatuses.length" class="mb-2 text-xs text-muted">
           open なイベントがありません。<NuxtLink to="/catalog" class="underline">catalog メンテ</NuxtLink> で追加してください。
         </p>
 
         <!-- 全体ツール（イベント非依存） -->
-        <div class="mt-2 flex flex-col gap-2 border-t pt-2">
-          <NuxtLink to="/catalog" class="btn text-left text-[11px]">catalog メンテ（イベント追加・クローズ）</NuxtLink>
-          <NuxtLink to="/designer" class="btn text-left text-[11px]">券面デザイナー（券面デザインを作成）</NuxtLink>
+        <div class="mt-2 flex flex-col gap-2 border-t border-default pt-2">
+          <UButton to="/catalog" size="sm" variant="outline" color="neutral" class="justify-start">catalog メンテ（イベント追加・クローズ）</UButton>
+          <UButton to="/designer" size="sm" variant="outline" color="neutral" class="justify-start">券面デザイナー（券面デザインを作成）</UButton>
         </div>
-      </div>
+      </UCard>
 
       <!-- 当日のオペレーション -->
-      <div class="card">
-        <h2 class="mb-1 text-sm font-semibold text-gray-800">当日のオペレーション</h2>
-        <p class="mb-3 text-xs text-gray-500">
+      <UCard>
+        <h2 class="mb-1 text-sm font-semibold text-highlighted">当日のオペレーション</h2>
+        <p class="mb-3 text-xs text-muted">
           当日に行う操作。スキャン受付は hinotike（外部）・印刷は RUNNER（受付PC）が担当します。
         </p>
         <div class="flex flex-col gap-2">
-          <NuxtLink to="/enroll" class="btn text-left">受付（探して印刷・新規登録）</NuxtLink>
+          <UButton to="/enroll" variant="outline" color="neutral" class="justify-start">受付（探して印刷・新規登録）</UButton>
         </div>
-      </div>
+      </UCard>
     </div>
   </div>
 </template>

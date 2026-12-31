@@ -184,6 +184,16 @@ async function submit() {
 const consoleMenuOpen = ref(false)
 const helpOpen = ref(false)
 
+// ⋯ メニューの項目（2026-12-31: UDropdownMenu 化に伴い追加・振る舞いは従来どおり:
+// 項目タップで閉じ、外部リンクはライブラリの自動 ↗ アイコンが付く）
+const consoleMenuItems = computed(() => [
+  { label: 'イベントを変更（受付をやり直す）', onSelect: () => changeEvent() },
+  ...(targetSheetId.value
+    ? [{ label: '対象名簿シートを開く', href: sheetUrl(targetSheetId.value), target: '_blank', rel: 'noopener' }]
+    : []),
+  { label: '閉じる' },
+])
+
 // ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
 const activeTab = ref<'search' | 'new'>('search')
 const searchQuery = ref('')
@@ -493,183 +503,195 @@ onMounted(async () => {
     <!-- タイトル領域（2026-12-30・受付に集中できる画面へ）:
          受付中はイベント名をタイトル的に表示＋窓口を補足表示。右端は ⋯（設定メニュー）と
          ?（ヘルプ）のみ。普段は「イベントを変更」「名簿シート」「説明」目に表示しない。
-         イベント未確定時は「受付」のみ（下の選択カードが本体）。 -->
+         イベント未確定時は「受付」のみ（下の選択カードが本体）。
+         2026-12-31: Nuxt UI ネイティブ化（UBadge/UButton/UDropdownMenu・セマンティックカラー） -->
     <template v-if="selectedEvent">
       <div class="mb-3 flex items-start justify-between gap-x-3">
         <div class="min-w-0">
-          <h1 class="text-xl font-semibold leading-tight text-gray-900">
+          <h1 class="text-xl font-semibold leading-tight text-highlighted">
             {{ eventTitle(selectedEvent) || selectedEvent }}
           </h1>
-          <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
-            <span class="rounded bg-indigo-600 px-1.5 py-0.5 text-xs font-semibold text-white">
+          <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+            <UBadge color="primary" variant="solid" size="xs">
               窓口 {{ windowNo || '—' }}
-            </span>
+            </UBadge>
             <span>{{ selectedEvent }}</span>
           </p>
         </div>
         <div class="flex shrink-0 gap-1">
-          <button
-            class="btn px-2 py-1"
-            :aria-expanded="consoleMenuOpen"
-            title="受付の設定（イベント変更・名簿シート）"
-            @click="consoleMenuOpen = !consoleMenuOpen"
-          >⋯</button>
-          <button
-            class="btn px-2 py-1"
+          <!-- ⋯ メニュー（設定類）: UDropdownMenu（項目タップで閉じる・外部リンクは自動 ↗）。
+               振る舞いは従来どおり（イベント変更は画面ごと切り替わる・名簿シートは別タブ） -->
+          <UDropdownMenu
+            v-model:open="consoleMenuOpen"
+            :items="consoleMenuItems"
+            :ui="{ content: 'w-52' }"
+          >
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              :aria-expanded="consoleMenuOpen"
+              title="受付の設定（イベント変更・名簿シート）"
+            >⋯</UButton>
+            <template #content-bottom>
+              <p class="text-[10px] text-toned">
+                窓口番号の再設定は「イベントを変更」→ 選択画面で変更できます。
+              </p>
+            </template>
+          </UDropdownMenu>
+          <UButton
+            variant="ghost"
+            color="neutral"
+            size="xs"
             :aria-expanded="helpOpen"
             title="使い方の説明"
             @click="helpOpen = !helpOpen"
-          >?</button>
+          >?</UButton>
         </div>
       </div>
 
-      <!-- ⋯ メニュー（設定類）。項目をタップしたら閉じる（イベント変更は画面ごと切り替わる）。 -->
-      <div v-if="consoleMenuOpen" class="card mb-4">
-        <div class="flex flex-col gap-2">
-          <button class="btn text-left" @click="changeEvent(); consoleMenuOpen = false">
-            イベントを変更（受付をやり直す）
-          </button>
-          <a
-            v-if="targetSheetId"
-            :href="sheetUrl(targetSheetId)"
-            target="_blank"
-            rel="noopener"
-            class="btn text-left"
-            @click="consoleMenuOpen = false"
-          >対象名簿シートを開く ↗</a>
-          <button class="btn text-left" @click="consoleMenuOpen = false">閉じる</button>
-        </div>
-        <p class="mt-2 text-[10px] text-gray-400">
-          窓口番号の再設定は「イベントを変更」→ 選択画面で変更できます。
-        </p>
-      </div>
-
-      <!-- ヘルプ（説明・普段は非表示・? で開閉） -->
-      <div v-if="helpOpen" class="card mb-4">
-        <p class="text-xs text-gray-600">
+      <!-- ヘルプ（説明・普段は非表示・? で開閉）: toggle＋UCard（index.vue と同じ流儀・振る舞い不変） -->
+      <UCard v-if="helpOpen" class="mb-4">
+        <p class="text-xs text-muted">
           参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
           ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
           <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
         </p>
-        <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
-      </div>
+        <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
+      </UCard>
     </template>
     <h1 v-else class="mb-1 text-xl font-semibold">受付 — 受付を開始</h1>
 
     <!-- 受付開始フロー（2026-12-30 刷新）:
          イベント未確定のときだけ「どのイベントの受付を始めるか」選択画面を出す。
          窓口（counter）は「始める前に一度だけ設定する」位置づけ（端末保存・以降は非表示）。
-         イベント未設定で開いたとき＝この画面、確定後＝コンソール（上のタイトル領域）。 -->
-    <div v-if="!selectedEvent" class="card mb-4">
-      <p class="mb-2 text-xs text-gray-600">
+         イベント未設定で開いたとき＝この画面、確定後＝コンソール（上のタイトル領域）。
+         2026-12-31: Nuxt UI ネイティブ化（UCard/UFormField/UInput/UButton・セマンティックカラー） -->
+    <UCard v-if="!selectedEvent" class="mb-4">
+      <p class="mb-2 text-xs text-muted">
         <strong>どのイベントの受付を始めるか</strong>選んでください。選ぶと受付コンソールが開きます。
       </p>
-      <label class="field-label">窓口番号（始める前に一度だけ設定・端末に保存されます）</label>
-      <input v-model="windowNo" class="field-input w-28" placeholder="例: 1 / A / 西口" maxlength="10" />
-      <p class="mt-1 text-[10px] text-gray-400">
+      <UFormField label="窓口番号（始める前に一度だけ設定・端末に保存されます）">
+        <UInput v-model="windowNo" placeholder="例: 1 / A / 西口" maxlength="10" class="w-28" />
+      </UFormField>
+      <p class="mt-1 text-[10px] text-toned">
         実名は禁止・短く。設定後は受付中も入力欄は出ず、画面上部に窓口番号が常に表示されます。
       </p>
-      <div v-if="loadingList" class="mt-3 text-xs text-gray-500">
-        <span class="spinner mr-1" aria-hidden="true" />catalog を読み込み中…
-      </div>
+      <div v-if="loadingList" class="mt-3 text-xs text-muted">catalog を読み込み中…</div>
       <div v-else class="mt-3 flex flex-col gap-2">
-        <button
+        <UButton
           v-for="e in catalogEntries"
           :key="e.eventCode"
-          class="btn text-left"
+          variant="outline"
+          color="neutral"
           @click="onEventPick(e.eventCode)"
         >
           <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
           <span class="font-semibold">{{ e.eventCode }}</span
           >{{ e.title ? ` — ${e.title}` : '' }}
-        </button>
-        <p v-if="!catalogEntries.length" class="text-xs text-gray-500">
+        </UButton>
+        <p v-if="!catalogEntries.length" class="text-xs text-muted">
           catalog にイベント行がありません。
-          <button class="btn" @click="loadCatalog">再読み込み</button>
+          <UButton size="xs" variant="outline" color="neutral" @click="loadCatalog">再読み込み</UButton>
         </p>
       </div>
-    </div>
+    </UCard>
 
-    <!-- タブ切り替え（探して印刷／新規登録）— 受付中のメイン操作 -->
+    <!-- タブ切り替え（探して印刷／新規登録）— 受付中のメイン操作
+         2026-12-31: UButton（outline neutral）へ。選択中は bg-muted + font-semibold
+         （独自の bg-blue-50 をセマンティックトークンに置換・ダークモード対応） -->
     <div class="mb-3 flex gap-2">
-      <button class="btn flex-1" :class="activeTab === 'search' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'search'">
-        探して印刷
-      </button>
-      <button class="btn flex-1" :class="activeTab === 'new' ? 'bg-blue-50 font-semibold' : ''" @click="activeTab = 'new'">
-        新規登録
-      </button>
+      <UButton
+        class="flex-1"
+        :class="activeTab === 'search' ? 'bg-muted font-semibold' : ''"
+        variant="outline"
+        color="neutral"
+        @click="activeTab = 'search'"
+      >探して印刷</UButton>
+      <UButton
+        class="flex-1"
+        :class="activeTab === 'new' ? 'bg-muted font-semibold' : ''"
+        variant="outline"
+        color="neutral"
+        @click="activeTab = 'new'"
+      >新規登録</UButton>
     </div>
 
-    <!-- タブ1: 探して印刷 -->
-    <div v-if="activeTab === 'search'" class="card">
-      <p class="mb-2 text-xs text-gray-600">
+    <!-- タブ1: 探して印刷（2026-12-31: Nuxt UI ネイティブ化・セマンティックカラー） -->
+    <UCard v-if="activeTab === 'search'">
+      <p class="mb-2 text-xs text-muted">
         受付番号・氏名・所属などを入力すると候補が出ます。<strong>タップで印刷</strong>できます。
         チップは選択/解除でき（複数選択可）、キーワードでさらに絞れます。
       </p>
 
-      <!-- カテゴリ絞り込みチップ（mapping filterColumns）。選択/解除トグル（複数可・2026-12-29）。未設定なら非表示 -->
+      <!-- カテゴリ絞り込みチップ（mapping filterColumns）。選択/解除トグル（複数可・2026-12-29）。未設定なら非表示。
+           2026-12-31: UButton（outline neutral・xs）へ。選択中は bg-muted + font-semibold。
+           （UChip は装飾用バッジのためインタラクティブなトグルチップには不向き・ボタンを維持） -->
       <div v-if="categories && categories.columns.length" class="mb-3">
         <div v-for="col in categories.columns" :key="col" class="mb-1">
-          <span class="text-[10px] text-gray-500">{{ col }} で絞る:</span>
+          <span class="text-[10px] text-muted">{{ col }} で絞る:</span>
           <div class="flex flex-wrap gap-1">
-            <button
+            <UButton
               v-for="v in categories.values[col] ?? []"
               :key="`${col}-${v}`"
-              class="btn py-1 px-2 text-[11px]"
-              :class="activeFilters.includes(v) ? 'bg-blue-50 ring-2 ring-blue-300 font-semibold' : ''"
+              size="xs"
+              variant="outline"
+              color="neutral"
+              :class="activeFilters.includes(v) ? 'bg-muted font-semibold' : ''"
               :aria-pressed="activeFilters.includes(v)"
               @click="toggleFilter(v)"
-            >
-              {{ v }}
-            </button>
+            >{{ v }}</UButton>
           </div>
         </div>
         <!-- チップ解除ボタン行は高さを予約（h-8）: チップの切替でチップブロックの高さが
              変わらず、ページ下端の	jitter を防ぐ（2026-12-29） -->
         <div class="mt-1 h-8">
-          <button
+          <UButton
             v-if="activeFilters.length"
-            class="btn py-1 px-2 text-[11px]"
+            size="xs"
+            variant="outline"
+            color="neutral"
             @click="clearFilters"
-          >
-            チップを解除（{{ activeFilters.length }}）
-          </button>
+          >チップを解除（{{ activeFilters.length }}）</UButton>
         </div>
       </div>
 
-      <!-- 検索ボックス（typeahead・clearable: 入力があるとき右に × ボタン・2026-12-29） -->
-      <label class="field-label">さがす（受付番号・氏名・所属など）</label>
-      <div class="relative">
-        <input
-          v-model="searchQuery"
-          class="field-input pr-8"
-          placeholder="例: 042 ／ 山田 ／ 音楽"
-          @input="onSearchInput"
-        />
-        <button
-          v-if="searchQuery"
-          class="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-800"
-          title="キーワードをクリア"
-          aria-label="キーワードをクリア"
-          @click="clearSearch"
-        >
-          ✕
-        </button>
-      </div>
+      <!-- 検索ボックス（typeahead・clearable: 入力があるとき右に × ボタン・2026-12-29）
+           2026-12-31: UFormField＋UInput へ（@input はネイティブ input 経由のまま・debounce ロジックは不変。
+           クリアは custom のまま＝未処理 debounce を中止して即検索する挙動を維持） -->
+      <UFormField label="さがす（受付番号・氏名・所属など）">
+        <div class="relative">
+          <UInput
+            v-model="searchQuery"
+            placeholder="例: 042 ／ 山田 ／ 音楽"
+            :ui="{ base: 'pr-8' }"
+            @input="onSearchInput"
+          />
+          <UButton
+            v-if="searchQuery"
+            class="absolute right-2 top-1/2 -translate-y-1/2"
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            title="キーワードをクリア"
+            aria-label="キーワードをクリア"
+            @click="clearSearch"
+          >✕</UButton>
+        </div>
+      </UFormField>
 
       <!-- 検索状態＋結果領域: min-height コンテナで高さを安定させ、ページ下端の変化による
-           スクロール	jitter（上下ピクピク）を防ぐ（2026-12-29） -->
+           スクロール	jitter（上下ピクピク）を防ぐ（2026-12-29）
+           2026-12-31: 行コンテナは border-default/bg-muted、ステータス pill は UBadge へ（セマンティックカラー） -->
       <div class="min-h-[9rem]">
-      <p v-if="searching" class="mt-2 text-xs text-gray-500">
-        <span class="spinner mr-1" aria-hidden="true" />検索中…
-      </p>
-      <p v-else-if="searchError" class="mt-2 text-xs text-red-700">検索失敗: {{ searchError }}</p>
+      <p v-if="searching" class="mt-2 text-xs text-muted">検索中…</p>
+      <p v-else-if="searchError" class="mt-2 text-xs text-error">検索失敗: {{ searchError }}</p>
 
       <!-- 検索結果（タップで印刷・印刷済みバッジ） -->
       <div v-if="searchResults.length" class="mt-2 flex flex-col gap-2">
-        <div v-for="m in searchResults" :key="m.number" class="rounded border border-gray-200 p-2">
+        <div v-for="m in searchResults" :key="m.number" class="rounded border border-default bg-muted p-2">
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span class="text-xs text-gray-800">
+            <span class="text-xs text-highlighted">
               <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
               <!-- 項目名と値の視覚差（2026-12-29）: 項目名は 小さく・薄色、値は 太字・濃色で注目させる -->
               <span
@@ -677,35 +699,43 @@ onMounted(async () => {
                 :key="k"
                 class="ml-2 inline-flex items-baseline gap-1"
               >
-                <span class="text-[10px] text-gray-400">{{ k }}</span>
-                <span class="font-semibold text-gray-900">{{ v }}</span>
+                <span class="text-[10px] text-toned">{{ k }}</span>
+                <span class="font-semibold text-highlighted">{{ v }}</span>
               </span>
             </span>
             <span class="flex items-center gap-1">
-              <span
+              <UBadge
                 v-if="printedNumbers.includes(m.number)"
-                class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
-              >印刷済み ✓</span>
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >印刷済み ✓</UBadge>
               <!-- 印刷済み →「再印刷」（意図的な再発行・2026-12-30）: 二重防止を回避して印刷キューへ再投入 -->
-              <button
+              <UButton
                 v-if="printedNumbers.includes(m.number)"
-                class="btn py-1 px-2 text-[11px]"
+                size="xs"
+                variant="outline"
+                color="neutral"
                 :disabled="printing || !m.number"
                 @click="doPrint(m, true)"
-              >再印刷</button>
-              <button
+              >再印刷</UButton>
+              <UButton
                 v-else
-                class="btn py-1 px-2 text-[11px]"
+                size="xs"
+                variant="outline"
+                color="neutral"
                 :disabled="printing || !m.number"
                 @click="doPrint(m)"
-              >印刷</button>
+              >印刷</UButton>
               <!-- 代表者受付（2026-12-29）: この人のグループ全員をチェック表示→選んで印刷 -->
-              <button
+              <UButton
                 v-if="m.number"
-                class="btn py-1 px-2 text-[11px]"
+                size="xs"
+                variant="outline"
+                color="neutral"
                 :disabled="groupLoading || !m.number"
                 @click="loadGroupFor(m.number)"
-              >グループを印刷</button>
+              >グループを印刷</UButton>
             </span>
           </div>
         </div>
@@ -713,44 +743,44 @@ onMounted(async () => {
       <!-- ヒットなし: 「見つかりません」＋「新規登録」ボタン（ヒット時の印刷ボタンと並ぶ流れ・2026-12-29）。
            クリックで新規登録タブへ＝選択中チップは carryChipsToForm がフォームへ引き継ぐ -->
       <div v-else-if="!searching && !searchError && (searchQuery.trim() || activeFilters.length)" class="mt-2">
-        <p class="text-xs text-gray-500">
+        <p class="text-xs text-muted">
           該当する参加者が見つかりません。別の言い方（番号・名前の一部・所属）で試してください。
         </p>
-        <button class="btn mt-1 text-left" @click="activeTab = 'new'">新規登録へ</button>
-        <p v-if="activeFilters.length" class="mt-1 text-[10px] text-gray-400">
+        <UButton class="mt-1" size="sm" variant="outline" color="neutral" @click="activeTab = 'new'">新規登録へ</UButton>
+        <p v-if="activeFilters.length" class="mt-1 text-[10px] text-toned">
           選択中のチップは新規登録フォームに引き継がれます。
         </p>
       </div>
-      <p v-else-if="!searching && !searchError" class="mt-2 text-xs text-gray-500">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
+      <p v-else-if="!searching && !searchError" class="mt-2 text-xs text-muted">キーワードを入力すると検索します。上のチップで絞ることもできます。</p>
       </div>
 
       <!-- グループ印刷パネル（2026-12-29 代表者受付）: 検索結果の「グループを印刷」で表示。
-           メンバー1人を起点にグループ全員をチェック表示→選んで印刷。遅参者は外して後で個別印刷。 -->
+           メンバー1人を起点にグループ全員をチェック表示→選んで印刷。遅参者は外して後で個別印刷。
+           2026-12-31: 行コンテナは border-default/bg-muted（選択中は border-primary）、
+           pill は UBadge、印刷ボタンは UButton(:loading) へ（セマンティックカラー） -->
       <template v-if="groupMembers.length || groupLoading || groupError">
-        <p v-if="groupLoading" class="mt-2 text-xs text-gray-500">
-          <span class="spinner mr-1" aria-hidden="true" />グループを取得中…
-        </p>
-        <p v-else-if="groupError" class="mt-2 text-xs text-red-700">{{ groupError }}</p>
+        <p v-if="groupLoading" class="mt-2 text-xs text-muted">グループを取得中…</p>
+        <p v-else-if="groupError" class="mt-2 text-xs text-error">{{ groupError }}</p>
         <template v-else-if="groupMembers.length">
-          <p class="mt-2 text-xs text-gray-600">
+          <p class="mt-2 text-xs text-muted">
             グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
-            <span v-if="groupSelected.length" class="ml-2 text-gray-500">（{{ groupSelected.length }} 名を選択中）</span>
+            <span v-if="groupSelected.length" class="ml-2 text-muted">（{{ groupSelected.length }} 名を選択中）</span>
           </p>
           <!-- 選択トグル（2026-12-30）: 複数人選択（再印刷・あとから印刷）の工数削減 -->
           <div class="mt-1 flex gap-2">
-            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="selectAllGroup">全チェック</button>
-            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="clearGroupSelection">チェック解除</button>
-            <button class="btn py-1 px-2 text-[11px]" :disabled="groupPrinting" @click="invertGroupSelection">反転</button>
+            <UButton size="xs" variant="outline" color="neutral" :disabled="groupPrinting" @click="selectAllGroup">全チェック</UButton>
+            <UButton size="xs" variant="outline" color="neutral" :disabled="groupPrinting" @click="clearGroupSelection">チェック解除</UButton>
+            <UButton size="xs" variant="outline" color="neutral" :disabled="groupPrinting" @click="invertGroupSelection">反転</UButton>
           </div>
           <div class="mt-2 flex flex-col gap-2">
             <div
               v-for="m in groupMembers"
               :key="m.number"
               class="rounded border p-2"
-              :class="groupSelected.includes(m.number) ? 'border-blue-300 bg-blue-50' : 'border-gray-200'"
+              :class="groupSelected.includes(m.number) ? 'border-primary bg-muted' : 'border-default'"
             >
               <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <label class="flex items-center gap-1 text-xs text-gray-800">
+                <label class="flex items-center gap-1 text-xs text-highlighted">
                   <input type="checkbox" :value="m.number" v-model="groupSelected" :disabled="!m.number" />
                   <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
                   <span
@@ -758,49 +788,60 @@ onMounted(async () => {
                     :key="k"
                     class="ml-2 inline-flex items-baseline gap-1"
                   >
-                    <span class="text-[10px] text-gray-400">{{ k }}</span>
-                    <span class="font-semibold text-gray-900">{{ v }}</span>
+                    <span class="text-[10px] text-toned">{{ k }}</span>
+                    <span class="font-semibold text-highlighted">{{ v }}</span>
                   </span>
                 </label>
-                <span
+                <UBadge
                   v-if="m.printed"
-                  class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600"
-                >印刷済み ✓</span>
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >印刷済み ✓</UBadge>
               </div>
             </div>
           </div>
           <!-- 常時表示（選択を印刷・印刷済みは自動で再印刷・2026-12-30） -->
-          <button class="btn-primary mt-2" :disabled="groupPrinting || groupSelected.length === 0" @click="printGroup()">
-            <span v-if="groupPrinting" class="spinner mr-1" aria-hidden="true" />選択を印刷（{{ groupSelected.length }} 名）
-          </button>
+          <UButton
+            class="mt-2"
+            :loading="groupPrinting"
+            :disabled="groupPrinting || groupSelected.length === 0"
+            @click="printGroup()"
+          >選択を印刷（{{ groupSelected.length }} 名）</UButton>
         </template>
       </template>
-    </div>
+    </UCard>
 
-    <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29） -->
-    <div v-if="activeTab === 'new'" class="card">
-      <p v-if="loadingForm" class="mb-2 text-xs text-gray-500">
-        <span class="spinner mr-1" aria-hidden="true" />フォームを読み込み中…
-      </p>
+    <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29）
+         2026-12-31: Nuxt UI ネイティブ化（UCard/UFormField/UInput/UButton(:loading)・セマンティックカラー） -->
+    <UCard v-if="activeTab === 'new'">
+      <p v-if="loadingForm" class="mb-2 text-xs text-muted">フォームを読み込み中…</p>
       <div v-else-if="currentHeaders.length">
-        <div v-for="h in currentHeaders" :key="h" class="mb-3">
-          <label class="field-label">{{ h }}<span v-if="h === numberColumn">（自動採番）</span></label>
-          <input v-if="h === numberColumn" class="field-input bg-blue-50 text-gray-500" value="（自動採番）" disabled />
-          <input v-else v-model="formValues[h]" class="field-input" />
-        </div>
-        <button class="btn-primary mt-2" :disabled="submitting || !selectedEvent" @click="submit">
-          <span v-if="submitting" class="spinner mr-1" aria-hidden="true" />{{ submitting ? '登録処理中…' : '登録して印刷へ' }}
-        </button>
+        <UFormField
+          v-for="h in currentHeaders"
+          :key="h"
+          :label="h === numberColumn ? `${h}（自動採番）` : h"
+          class="mb-3"
+        >
+          <UInput v-if="h === numberColumn" model-value="（自動採番）" disabled class="bg-muted" />
+          <UInput v-else v-model="formValues[h]" />
+        </UFormField>
+        <UButton
+          class="mt-2"
+          :loading="submitting"
+          :disabled="submitting || !selectedEvent"
+          @click="submit"
+        >{{ submitting ? '登録処理中…' : '登録して印刷へ' }}</UButton>
       </div>
       <div v-else>
-        <p class="mb-2 text-xs text-gray-500">
+        <p class="mb-2 text-xs text-muted">
           {{ selectedEvent
             ? 'フォームを読み込めませんでした。再読み込みできます。'
             : 'イベントを選ぶとフォームが自動で読み込まれます（名簿の列に基づく入力欄が出ます・窓口番号は画面上部に表示）。' }}
         </p>
-        <button v-if="selectedEvent" class="btn" @click="loadEvent">再読み込み</button>
+        <UButton v-if="selectedEvent" size="xs" variant="outline" color="neutral" @click="loadEvent">再読み込み</UButton>
       </div>
-    </div>
+    </UCard>
 
   </div>
 </template>

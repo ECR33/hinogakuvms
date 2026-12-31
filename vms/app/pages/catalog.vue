@@ -18,6 +18,7 @@ const loading = ref(false)
 const toast = useToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 前提説明は ? パネルへ、再読込・catalog シートを開くは ⋯ メニューへ退避。
+// 2026-12-31: ⋯ メニューは UDropdownMenu 化（menuOpen は v-model:open で同期し続ける）。
 const helpOpen = ref(false)
 const menuOpen = ref(false)
 
@@ -28,6 +29,21 @@ const fStatus = ref('open')
 
 // フォームに入力中の spreadsheet_id が有効なら、そのシートを開くボタンを出す
 const canOpenFormSheet = computed(() => fSheet.value.trim().length > 10)
+
+// 2026-12-31: Nuxt UI ネイティブ化用の表示整形のみ（データロジックは不変）。
+// status select の USelect items（旧 <option> のラベルをそのまま label に）
+const statusItems = [
+  { label: 'open（受付中）', value: 'open' },
+  { label: 'closed（終了）', value: 'closed' },
+]
+// ⋯ メニューの UDropdownMenu items。外部リンクは { label, href, target }
+//（↗ アイコンと rel はライブラリ側。項目タップで自動クローズするため旧「閉じる」は不要）。
+const menuItems = computed(() => [
+  { label: 'catalog を再読込', disabled: loading.value, onSelect: () => { loadCatalog() } },
+  ...(catalogSheetId.value
+    ? [{ label: 'catalog シートを開く', href: sheetUrl(catalogSheetId.value), target: '_blank', rel: 'noopener' }]
+    : []),
+])
 
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
@@ -135,113 +151,111 @@ onMounted(loadCatalog)
 <template>
   <div class="mx-auto max-w-3xl">
     <!-- タイトル行（2026-12-30・コンテンツ集中）: 前提説明は ?（ヘルプ）へ、
-         再読込・catalog シートを開くは ⋯ メニューへ退避（普段は目につかない）。 -->
+         再読込・catalog シートを開くは ⋯ メニューへ退避（普段は目につかない）。
+         2026-12-31: Nuxt UI ネイティブ化（UDropdownMenu/UCard/UBadge・セマンティックカラー）。
+         ⋯ メニューは項目タップ・外側クリックで自動クローズ（旧「閉じる」ボタンは廃止）。 -->
     <div class="mb-4 flex items-start justify-between gap-x-3">
-      <h1 class="text-xl font-semibold text-gray-900">catalog メンテ</h1>
+      <h1 class="text-xl font-semibold text-highlighted">catalog メンテ</h1>
       <div class="flex shrink-0 gap-1">
-        <button
-          class="btn px-2 py-1"
-          :aria-expanded="menuOpen"
-          title="補助操作（再読込・catalog シート）"
-          @click="menuOpen = !menuOpen"
-        >⋯</button>
-        <button
-          class="btn px-2 py-1"
+        <UDropdownMenu v-model:open="menuOpen" :items="menuItems" :ui="{ content: 'w-52' }">
+          <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（再読込・catalog シート）">⋯</UButton>
+        </UDropdownMenu>
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
           :aria-expanded="helpOpen"
           title="使い方の説明"
           @click="helpOpen = !helpOpen"
-        >?</button>
+        >?</UButton>
       </div>
     </div>
-    <div v-if="menuOpen" class="card mb-4">
-      <div class="flex flex-col gap-2">
-        <button class="btn text-left" :disabled="loading" @click="loadCatalog(); menuOpen = false">
-          <span v-if="loading" class="spinner mr-1" aria-hidden="true" />catalog を再読込
-        </button>
-        <a
-          v-if="catalogSheetId"
-          :href="sheetUrl(catalogSheetId)"
-          target="_blank"
-          rel="noopener"
-          class="btn text-left"
-          @click="menuOpen = false"
-        >catalog シートを開く ↗</a>
-        <button class="btn text-left" @click="menuOpen = false">閉じる</button>
-      </div>
-    </div>
-    <div v-if="helpOpen" class="card mb-4">
-      <p class="text-xs text-gray-600">
+    <!-- ? ヘルプ（2026-12-31・振る舞いは同一）: 既定閉・閉じるボタンで閉。UCard＋text-muted 化 -->
+    <UCard v-if="helpOpen" class="mb-4">
+      <p class="text-xs text-muted">
         イベント（catalog 行）の追加・更新。spreadsheet_id は
         <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
         （Sheets API では新規 Spreadsheet を自動作成できません）。
       </p>
-      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
-    </div>
+      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
+    </UCard>
 
-    <div class="card mb-4">
-      <h2 class="mb-2 text-sm font-semibold">現在の catalog</h2>
+    <UCard class="mb-4">
+      <h2 class="mb-2 text-sm font-semibold text-highlighted">現在の catalog</h2>
       <!-- 1行=1カード。title が折り返して見づらかったり spreadsheet_id がはみ出したり
            するテーブル layout を廃し、スマホでも横スクロールなしで読める構成にした。
-           順は event_code → title → spreadsheet_id（省略可）→ status → 操作。 -->
+           順は event_code → title → spreadsheet_id（省略可）→ status → 操作。
+           2026-12-31: ステータス pill は UBadge、操作は UButton（外部リンクの ↗ は自動アイコン）へ。 -->
       <div v-if="entries.length" class="flex flex-col gap-2">
-        <div v-for="e in entries" :key="e.eventCode" class="rounded border border-gray-200 bg-white p-2">
+        <div v-for="e in entries" :key="e.eventCode" class="rounded border border-default bg-muted p-2">
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span class="text-xs font-semibold text-gray-800">{{ e.eventCode }}</span>
-            <span
-              class="rounded px-1.5 py-0.5 text-[10px]"
-              :class="e.status === 'open' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'"
-            >{{ e.status || '—' }}</span>
+            <span class="text-xs font-semibold text-highlighted">{{ e.eventCode }}</span>
+            <UBadge :color="e.status === 'open' ? 'success' : 'neutral'" variant="subtle" size="xs">
+              {{ e.status || '—' }}
+            </UBadge>
           </div>
           <!-- title は幅いっぱいで自然に折り返す（min-w-0 で flex 内の伸長を防ぐ） -->
-          <p class="mt-0.5 break-words text-xs text-gray-700">{{ e.title }}</p>
+          <p class="mt-0.5 break-words text-xs text-highlighted">{{ e.title }}</p>
           <div class="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span v-if="e.spreadsheetId.trim()" class="max-w-[12rem] truncate font-mono text-[10px] text-gray-500">
+            <span v-if="e.spreadsheetId.trim()" class="max-w-[12rem] truncate font-mono text-[10px] text-muted">
               {{ e.spreadsheetId }}
             </span>
-            <span v-else class="text-[10px] text-gray-400">spreadsheet_id 未設定</span>
+            <span v-else class="text-[10px] text-toned">spreadsheet_id 未設定</span>
             <span class="flex items-center gap-1 whitespace-nowrap">
-              <a
+              <UButton
                 v-if="e.spreadsheetId.trim()"
                 :href="sheetUrl(e.spreadsheetId)"
                 target="_blank"
                 rel="noopener"
-                class="btn py-1 px-2 text-[11px]"
-              >シートを開く ↗</a>
-              <button class="btn py-1 px-2 text-[11px]" @click="editEntry(e)">編集</button>
-              <button class="btn py-1 px-2 text-[11px] text-red-600 hover:border-red-500 hover:bg-red-50 hover:text-red-700" @click="removeEntry(e)">削除</button>
+                size="xs"
+                variant="outline"
+                color="neutral"
+              >シートを開く</UButton>
+              <UButton size="xs" variant="outline" color="neutral" @click="editEntry(e)">編集</UButton>
+              <!-- 削除（危険操作）: 旧 .btn＋赤ホバー → color="error" outline。window.confirm は据え置き -->
+              <UButton color="error" variant="outline" size="xs" @click="removeEntry(e)">削除</UButton>
             </span>
           </div>
         </div>
       </div>
-    </div>
+    </UCard>
 
-    <div class="card">
-      <h2 class="mb-2 text-sm font-semibold">行を追加 / 更新</h2>
+    <UCard>
+      <h2 class="mb-2 text-sm font-semibold text-highlighted">行を追加 / 更新</h2>
       <!-- 保存先が「既存行の更新」か「新規追加」かを常に見える化する -->
-      <p v-if="editingExisting" class="mb-2 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800">
-        既存行を編集中: <strong>{{ fCode.trim() }}</strong> — 保存すると<strong>この行を更新</strong>します
-        <button class="btn ml-2 py-1 px-2" @click="clearForm">代わりに新規作成（クリア）</button>
-      </p>
-      <p v-else-if="fCode.trim()" class="mb-2 text-xs text-gray-500">
+      <!-- 2026-12-31: 旧 bg-amber 警告バナー → UAlert color="warning" variant="subtle"（本文は description slot） -->
+      <UAlert v-if="editingExisting" color="warning" variant="subtle" class="mb-2">
+        <template #description>
+          既存行を編集中: <strong>{{ fCode.trim() }}</strong> — 保存すると<strong>この行を更新</strong>します
+          <UButton class="ml-2" size="xs" variant="outline" color="neutral" @click="clearForm">代わりに新規作成（クリア）</UButton>
+        </template>
+      </UAlert>
+      <p v-else-if="fCode.trim()" class="mb-2 text-xs text-muted">
         新規登録予定（event_code「{{ fCode.trim() }}」は catalog に未存在 → 保存で<strong>行を追加</strong>します）
       </p>
-      <label class="field-label">event_code（英数・ハイフン・アンダースコア）</label>
-      <input v-model="fCode" class="field-input" placeholder="例: tfd2026" />
-      <label class="field-label">spreadsheet_id（名簿フラットシート。ID・シートURLどちらでもOK — URLは自動でIDを抽出）</label>
-      <input v-model="fSheet" class="field-input" placeholder="例: 1lqb65Z5iEJEGEwUN9c0yANXvKEIvTg33qOgg4dBC-UU（または https://docs.google.com/spreadsheets/d/… のURL）" />
-      <label class="field-label">title</label>
-      <input v-model="fTitle" class="field-input" placeholder="例: トークフォークダンス 受付管理簿" />
-      <label class="field-label">status</label>
-      <select v-model="fStatus" class="field-input">
-        <option value="open">open（受付中）</option>
-        <option value="closed">closed（終了）</option>
-      </select>
-      <a v-if="canOpenFormSheet" :href="sheetUrl(fSheet)" target="_blank" rel="noopener" class="btn mt-2 mr-2">
-        spreadsheet_id のシートを開く ↗
-      </a>
-      <button class="btn-primary mt-2" :disabled="saving" @click="save">
-        <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '保存' }}
-      </button>
-    </div>
+      <!-- 2026-12-31: 旧 .field-label/.field-input → UFormField＋UInput/USelect（間隔は gap-3 で維持） -->
+      <div class="flex flex-col gap-3">
+        <UFormField label="event_code（英数・ハイフン・アンダースコア）">
+          <UInput v-model="fCode" placeholder="例: tfd2026" />
+        </UFormField>
+        <UFormField label="spreadsheet_id（名簿フラットシート。ID・シートURLどちらでもOK — URLは自動でIDを抽出）">
+          <UInput v-model="fSheet" placeholder="例: 1lqb65Z5iEJEGEwUN9c0yANXvKEIvTg33qOgg4dBC-UU（または https://docs.google.com/spreadsheets/d/… のURL）" />
+        </UFormField>
+        <UFormField label="title">
+          <UInput v-model="fTitle" placeholder="例: トークフォークダンス 受付管理簿" />
+        </UFormField>
+        <UFormField label="status">
+          <USelect v-model="fStatus" :items="statusItems" />
+        </UFormField>
+      </div>
+      <!-- 2026-12-31: 旧 .btn/.btn-primary＋自作 spinner → UButton（:loading で内蔵スピナー）。
+           外部リンクは ↗ を自動アイコンに任せる（手書き ↗ は削除）。 -->
+      <div class="mt-2 flex flex-wrap gap-2">
+        <UButton v-if="canOpenFormSheet" :href="sheetUrl(fSheet)" target="_blank" rel="noopener" variant="outline" color="neutral">
+          spreadsheet_id のシートを開く
+        </UButton>
+        <UButton :loading="saving" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</UButton>
+      </div>
+    </UCard>
   </div>
 </template>

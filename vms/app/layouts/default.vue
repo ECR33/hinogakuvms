@@ -31,30 +31,33 @@ watch(
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-    <header class="border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2">
+  <!-- 2026-12-31: Nuxt UI ネイティブ化の完結。ナビ/ドロワーリンクも UButton(:to) 化し、
+       独自 .nav-link/.nav-group-label/.drawer-link クラスへの依存を廃止（セマンティックカラーへ）。
+       下部タブは Nuxt UI に該当コンポーネント无いためカスタム維持（トークン化は main.css 側）。 -->
+  <div class="min-h-screen bg-default">
+    <header class="border-b border-default bg-elevated px-4 py-2">
       <div class="flex items-center justify-between gap-x-3">
-        <NuxtLink to="/" class="whitespace-nowrap text-sm font-semibold text-gray-800 dark:text-gray-100">
+        <NuxtLink to="/" class="whitespace-nowrap text-sm font-semibold text-highlighted">
           Hinogaku VMS
         </NuxtLink>
 
         <!-- デスクトップ（sm 以上）: 横並びナビ＋メール＋ログアウト -->
         <div v-if="user" class="hidden items-center gap-x-3 sm:flex">
           <nav class="flex items-center gap-x-2">
-            <NuxtLink to="/" class="nav-link">ホーム</NuxtLink>
+            <UButton to="/" variant="ghost" color="neutral" size="sm">ホーム</UButton>
             <!-- 「準備／当日」でグループ化: 準備＝作成・割当・デザイン ／ 当日＝受付 -->
-            <span class="nav-group-label">準備</span>
+            <span class="text-[10px] font-medium text-toned">準備</span>
             <span class="flex items-center gap-x-2">
-              <NuxtLink to="/catalog" class="nav-link">catalog</NuxtLink>
-              <NuxtLink to="/mapper" class="nav-link">MAPPER</NuxtLink>
-              <NuxtLink to="/designer" class="nav-link">券面デザイナー</NuxtLink>
+              <UButton to="/catalog" variant="ghost" color="neutral" size="sm">catalog</UButton>
+              <UButton to="/mapper" variant="ghost" color="neutral" size="sm">MAPPER</UButton>
+              <UButton to="/designer" variant="ghost" color="neutral" size="sm">券面デザイナー</UButton>
             </span>
-            <span class="nav-group-label">当日</span>
+            <span class="text-[10px] font-medium text-toned">当日</span>
             <span class="flex items-center gap-x-2">
-              <NuxtLink to="/enroll" class="nav-link">受付</NuxtLink>
+              <UButton to="/enroll" variant="ghost" color="neutral" size="sm">受付</UButton>
             </span>
           </nav>
-          <span class="max-w-[14rem] truncate text-xs text-gray-600 dark:text-gray-400">{{ user.email }}</span>
+          <span class="max-w-[14rem] truncate text-xs text-muted">{{ user.email }}</span>
           <UButton size="xs" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
         </div>
 
@@ -63,16 +66,16 @@ watch(
         <UDrawer v-if="user" v-model:open="menuOpen" class="sm:hidden">
           <UButton size="xs" variant="outline" color="neutral">メニュー</UButton>
           <template #content>
-            <p class="mb-3 truncate text-xs text-gray-500 dark:text-gray-400">{{ user?.email }}</p>
+            <p class="mb-3 truncate text-xs text-muted">{{ user?.email }}</p>
             <!-- リンククリックでドロワーを閉じる（バブルアップで一括） -->
             <div class="flex flex-col gap-1" @click="menuOpen = false">
-              <NuxtLink to="/" class="drawer-link">ホーム</NuxtLink>
-              <span class="nav-group-label mt-1">準備</span>
-              <NuxtLink to="/catalog" class="drawer-link">catalog</NuxtLink>
-              <NuxtLink to="/mapper" class="drawer-link">MAPPER</NuxtLink>
-              <NuxtLink to="/designer" class="drawer-link">券面デザイナー</NuxtLink>
-              <span class="nav-group-label mt-1">当日</span>
-              <NuxtLink to="/enroll" class="drawer-link">受付</NuxtLink>
+              <UButton to="/" variant="ghost" color="neutral" size="sm" class="justify-start">ホーム</UButton>
+              <span class="mt-1 text-[10px] font-medium text-toned">準備</span>
+              <UButton to="/catalog" variant="ghost" color="neutral" size="sm" class="justify-start">catalog</UButton>
+              <UButton to="/mapper" variant="ghost" color="neutral" size="sm" class="justify-start">MAPPER</UButton>
+              <UButton to="/designer" variant="ghost" color="neutral" size="sm" class="justify-start">券面デザイナー</UButton>
+              <span class="mt-1 text-[10px] font-medium text-toned">当日</span>
+              <UButton to="/enroll" variant="ghost" color="neutral" size="sm" class="justify-start">受付</UButton>
             </div>
             <UButton class="mt-4 w-full" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
           </template>

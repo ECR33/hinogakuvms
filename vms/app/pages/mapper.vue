@@ -26,6 +26,7 @@ const loadingEvent = ref(false)
 const toast = useToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 説明は ? パネルへ、対象名簿シートを開くは ⋯ メニューへ退避。
+// 2026-12-31: ⋯ メニューは UDropdownMenu 化（menuOpen は v-model:open で同期し続ける）。
 const helpOpen = ref(false)
 const menuOpen = ref(false)
 
@@ -52,6 +53,35 @@ const groupColumn = ref('')
 const printDesign = ref('')
 const designs = ref<TicketDesignSummary[]>([])
 const saving = ref(false)
+
+// 2026-12-31: Nuxt UI ネイティブ化（USelect/UCheckboxGroup/UDropdownMenu）用の
+// 表示整形 items のみ。データロジック（$fetch・toast・state）は不変。
+// イベント選択: 旧 <option> 構成そのまま（「選択してください」は disabled 項目・title 併記）
+const eventItems = computed(() => [
+  { label: '選択してください', value: '', disabled: true },
+  // 人が何向けイベントか分かるよう title を併記（code は照合用に残す）
+  ...catalogEntries.value.map((e) => ({ label: `${e.eventCode}${e.title ? ` — ${e.title}` : ''}`, value: e.eventCode })),
+])
+// データシート: シート名そのもの
+const sheetItems = computed(() => sheets.value.map((s) => ({ label: s, value: s })))
+// 列（選択中のシートの colsOf）: ラベル＝値＝列名
+const colItems = computed(() => colsOf(sheetName.value).map((c) => ({ label: c, value: c })))
+// 番号列／キー列／グループ列: 先頭は空値の説明（旧 <option value=""> の文章をそのまま label に）
+const numberItems = computed(() => [{ label: '（未選択）', value: '' }, ...colItems.value])
+const keyItems = computed(() => [{ label: '（番号列を使用）', value: '' }, ...colItems.value])
+const groupItems = computed(() => [{ label: '（未選択 — グループ機能なし）', value: '' }, ...colItems.value])
+// 券面デザイン（P3・2026-12-27）: 空＝未設定（RUNNER 既定）。表示は旧 option と同じ「name（id）」
+const designItems = computed(() => [
+  { label: '（未設定 — RUNNER 既定のデザインを使用）', value: '' },
+  ...designs.value.map((d) => ({ label: `${d.name || d.id}（${d.id}）`, value: d.id })),
+])
+// ⋯ メニュー: 外部リンクは { label, href, target }（↗ アイコン自動・項目タップで自動クローズ）。
+// イベント未選択時は静的テキスト（type: 'label' の項目）。
+const menuItems = computed(() =>
+  targetSheetId.value
+    ? [{ label: '対象名簿シートを開く', href: sheetUrl(targetSheetId.value), target: '_blank', rel: 'noopener' }]
+    : [{ type: 'label', label: 'イベントを選ぶと名簿シートへのリンクが出ます。' }],
+)
 
 function errMsg(e: unknown): string {
   const err = e as { data?: { statusMessage?: string; message?: string }; message?: string }
@@ -180,121 +210,94 @@ onMounted(async () => {
 <template>
   <div class="mx-auto max-w-2xl">
     <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明は ?（ヘルプ）へ、
-         対象名簿シートを開くは ⋯ メニューへ退避。本体はイベント選択＋列割当フォーム。 -->
+         対象名簿シートを開くは ⋯ メニューへ退避。本体はイベント選択＋列割当フォーム。
+         2026-12-31: Nuxt UI ネイティブ化（UDropdownMenu/UFormField/USelect/UCheckboxGroup・
+         セマンティックカラー）。⋯ メニューは項目タップ・外側クリックで自動クローズ
+         （旧「閉じる」ボタンは廃止）。 -->
     <div class="mb-4 flex items-start justify-between gap-x-3">
-      <h1 class="text-xl font-semibold text-gray-900">MAPPER — 列割当</h1>
+      <h1 class="text-xl font-semibold text-highlighted">MAPPER — 列割当</h1>
       <div class="flex shrink-0 gap-1">
-        <button
-          class="btn px-2 py-1"
-          :aria-expanded="menuOpen"
-          title="補助操作（名簿シート）"
-          @click="menuOpen = !menuOpen"
-        >⋯</button>
-        <button
-          class="btn px-2 py-1"
+        <UDropdownMenu v-model:open="menuOpen" :items="menuItems" :ui="{ content: 'w-52' }">
+          <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（名簿シート）">⋯</UButton>
+        </UDropdownMenu>
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
           :aria-expanded="helpOpen"
           title="使い方の説明"
           @click="helpOpen = !helpOpen"
-        >?</button>
+        >?</UButton>
       </div>
     </div>
-    <div v-if="menuOpen" class="card mb-4">
-      <div class="flex flex-col gap-2">
-        <a
-          v-if="targetSheetId"
-          :href="sheetUrl(targetSheetId)"
-          target="_blank"
-          rel="noopener"
-          class="btn text-left"
-          @click="menuOpen = false"
-        >対象名簿シートを開く ↗</a>
-        <p v-else class="text-xs text-gray-500">イベントを選ぶと名簿シートへのリンクが出ます。</p>
-        <button class="btn text-left" @click="menuOpen = false">閉じる</button>
-      </div>
-    </div>
-    <div v-if="helpOpen" class="card mb-4">
-      <p class="text-xs text-gray-600">
+    <!-- ? ヘルプ（2026-12-31・振る舞いは同一: 既定閉・閉じるボタンで閉）: UCard＋text-muted 化 -->
+    <UCard v-if="helpOpen" class="mb-4">
+      <p class="text-xs text-muted">
         catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
       </p>
-      <button class="btn mt-2" @click="helpOpen = false">閉じる</button>
-    </div>
+      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
+    </UCard>
 
-    <div class="card mb-4">
-      <label class="field-label">イベント（catalog）</label>
-      <select v-model="selectedEvent" class="field-input">
-        <option value="" disabled>選択してください</option>
-        <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
-        <option v-for="e in catalogEntries" :key="e.eventCode" :value="e.eventCode">
-          {{ e.eventCode }}{{ e.title ? ` — ${e.title}` : '' }}
-        </option>
-      </select>
-      <button class="btn mt-2" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
-        <span v-if="loadingEvent" class="spinner mr-1" aria-hidden="true" />{{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
-      </button>
-    </div>
+    <UCard class="mb-4">
+      <!-- 2026-12-31: select → USelect（items は label/value。「選択してください」は
+           disabled の空値項目として残す。v-model の挙動は従来どおり） -->
+      <UFormField label="イベント（catalog）">
+        <USelect v-model="selectedEvent" :items="eventItems" />
+      </UFormField>
+      <!-- 2026-12-31: 自作 spinner → UButton :loading（内蔵スピナー）。
+           disabled 条件（読み込み中・未選択）は従来どおり明示的に残す。 -->
+      <UButton class="mt-2" :loading="loadingEvent" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
+        {{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
+      </UButton>
+    </UCard>
 
-    <div v-if="selectedEvent && Object.keys(headersBySheet).length" class="card">
-      <label class="field-label">データシート（参加者名簿のどのタブか）</label>
-      <select v-model="sheetName" class="field-input" @change="onSheetChange">
-        <option v-for="s in sheets" :key="s" :value="s">{{ s }}</option>
-      </select>
+    <UCard v-if="selectedEvent && Object.keys(headersBySheet).length">
+      <!-- 2026-12-31: select → USelect／チェックボックス群 → UCheckboxGroup（ラベルは UFormField）。
+           シート select の @change="onSheetChange" は維持（USelect は v-model 更新後に
+           change をemit するため、旧 <select> と同じタイミングで列を絞り直せる）。
+           チェックボックスは旧 flex-wrap 準拠で orientation="horizontal"。 -->
+      <div class="flex flex-col gap-3">
+        <UFormField label="データシート（参加者名簿のどのタブか）">
+          <USelect v-model="sheetName" :items="sheetItems" @change="onSheetChange" />
+        </UFormField>
 
-      <label class="field-label">番号列（QR/受付番号と照合）</label>
-      <select v-model="numberColumn" class="field-input">
-        <option value="">（未選択）</option>
-        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
-      </select>
+        <UFormField label="番号列（QR/受付番号と照合）">
+          <USelect v-model="numberColumn" :items="numberItems" />
+        </UFormField>
 
-      <label class="field-label">キー列（一意キー・空白なら番号列）</label>
-      <select v-model="keyColumn" class="field-input">
-        <option value="">（番号列を使用）</option>
-        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
-      </select>
+        <UFormField label="キー列（一意キー・空白なら番号列）">
+          <USelect v-model="keyColumn" :items="keyItems" />
+        </UFormField>
 
-      <label class="field-label">表示列（SCAN の画面に出す列）</label>
-      <div class="flex flex-wrap gap-2">
-        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
-          <input type="checkbox" :value="c" v-model="displayColumns" />
-          <span>{{ c }}</span>
-        </label>
+        <UFormField label="表示列（SCAN の画面に出す列）">
+          <UCheckboxGroup v-model="displayColumns" :items="colItems" orientation="horizontal" />
+        </UFormField>
+
+        <UFormField label="印刷列（券面に印刷する列）">
+          <UCheckboxGroup v-model="printColumns" :items="colItems" orientation="horizontal" />
+        </UFormField>
+
+        <!-- 受付画面の絞り込み列（カテゴリ・所属など）・hub が distinct 値をチップ化（2026-12-28 受付機能）。
+             空＝チップなし（typeahead・番号入力のみで足りる場合） -->
+        <UFormField label="絞り込み列（受付画面で絞る・カテゴリ/所属など→チップ化）">
+          <UCheckboxGroup v-model="filterColumns" :items="colItems" orientation="horizontal" />
+        </UFormField>
+
+        <!-- グループ（同伴者まとめ）列（2026-12-29）: 同一値の行が1グループ。代表者受付の
+             「メンバー1人 → グループ全員」に使用。空＝グループ機能なし（/group は 400） -->
+        <UFormField label="グループ列（同伴者まとめ・同一値の行が1グループ）">
+          <USelect v-model="groupColumn" :items="groupItems" />
+        </UFormField>
+
+        <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
+        <UFormField label="券面デザイン（イベントごとに選択・DESIGNER で作成済み）">
+          <USelect v-model="printDesign" :items="designItems" />
+        </UFormField>
       </div>
-
-      <label class="field-label mt-3">印刷列（券面に印刷する列）</label>
-      <div class="flex flex-wrap gap-2">
-        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
-          <input type="checkbox" :value="c" v-model="printColumns" />
-          <span>{{ c }}</span>
-        </label>
-      </div>
-
-      <!-- 受付画面の絞り込み列（カテゴリ・所属など）・hub が distinct 値をチップ化（2026-12-28 受付機能）。
-           空＝チップなし（typeahead・番号入力のみで足りる場合） -->
-      <label class="field-label mt-3">絞り込み列（受付画面で絞る・カテゴリ/所属など→チップ化）</label>
-      <div class="flex flex-wrap gap-2">
-        <label v-for="c in colsOf(sheetName)" :key="c" class="flex items-center gap-1 text-xs">
-          <input type="checkbox" :value="c" v-model="filterColumns" />
-          <span>{{ c }}</span>
-        </label>
-      </div>
-
-      <!-- グループ（同伴者まとめ）列（2026-12-29）: 同一値の行が1グループ。代表者受付の
-           「メンバー1人 → グループ全員」に使用。空＝グループ機能なし（/group は 400） -->
-      <label class="field-label mt-3">グループ列（同伴者まとめ・同一値の行が1グループ）</label>
-      <select v-model="groupColumn" class="field-input">
-        <option value="">（未選択 — グループ機能なし）</option>
-        <option v-for="c in colsOf(sheetName)" :key="c" :value="c">{{ c }}</option>
-      </select>
-
-      <!-- 券面デザイン選択（P3・2026-12-27）: 設定タブの print_design。DESIGNER 作成済みから選ぶ -->
-      <label class="field-label mt-3">券面デザイン（イベントごとに選択・DESIGNER で作成済み）</label>
-      <select v-model="printDesign" class="field-input">
-        <option value="">（未設定 — RUNNER 既定のデザインを使用）</option>
-        <option v-for="d in designs" :key="d.id" :value="d.id">{{ d.name || d.id }}（{{ d.id }}）</option>
-      </select>
-
-      <button class="btn-primary mt-3" :disabled="saving || !sheetName || !numberColumn" @click="save">
-        <span v-if="saving" class="spinner mr-1" aria-hidden="true" />{{ saving ? '保存中…' : '設定タブへ保存' }}
-      </button>
-    </div>
+      <!-- 2026-12-31: .btn-primary＋自作 spinner → UButton（:loading・disabled 条件は従来どおり） -->
+      <UButton class="mt-3" :loading="saving" :disabled="saving || !sheetName || !numberColumn" @click="save">
+        {{ saving ? '保存中…' : '設定タブへ保存' }}
+      </UButton>
+    </UCard>
   </div>
 </template>
