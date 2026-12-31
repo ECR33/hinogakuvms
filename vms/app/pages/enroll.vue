@@ -18,7 +18,7 @@ const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
 const loadingForm = ref(false)
 const submitting = ref(false)
-const { toast } = useToast()
+const { toast } = useStatusToast()
 
 const selectedEvent = ref('')
 // 選択中イベントの目標名簿シート（catalog 行の spreadsheet_id から決める）

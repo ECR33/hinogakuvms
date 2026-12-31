@@ -23,7 +23,7 @@ interface Mapping {
 const catalogEntries = ref<CatalogEntry[]>([])
 const loadingList = ref(false)
 const loadingEvent = ref(false)
-const { toast } = useToast()
+const { toast } = useStatusToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 説明は ? パネルへ、対象名簿シートを開くは ⋯ メニューへ退避。
 const helpOpen = ref(false)

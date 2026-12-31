@@ -81,7 +81,7 @@ interface EditorGraphic {
   cornerRadiusMm: number
 }
 
-const { toast } = useToast()
+const { toast } = useStatusToast()
 
 // ---- 定数（hub と同一値） ----
 const PX_PORTRAIT = 8

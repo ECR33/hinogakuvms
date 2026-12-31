@@ -15,7 +15,7 @@ const entries = ref<CatalogEntry[]>([])
 const catalogSheetId = ref('')
 const saving = ref(false)
 const loading = ref(false)
-const { toast } = useToast()
+const { toast } = useStatusToast()
 // ヘルプ＋⋯メニュー（2026-12-30・コンテンツ集中・enroll と同じ流儀）:
 // 前提説明は ? パネルへ、再読込・catalog シートを開くは ⋯ メニューへ退避。
 const helpOpen = ref(false)
