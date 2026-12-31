@@ -453,6 +453,13 @@ function invertGroupSelection() {
   const all = groupMembers.value.map((m) => m.number).filter(Boolean)
   groupSelected.value = all.filter((n) => !groupSelected.value.includes(n))
 }
+// 2027-01-01: UCheckbox 化に伴う 1 件単位のトグル（旧 v-model 配列 checkbox と同じ集合演算）
+function toggleGroupMember(number: string, checked: unknown) {
+  if (!number) return
+  const i = groupSelected.value.indexOf(number)
+  if (checked && i === -1) groupSelected.value.push(number)
+  else if (!checked && i !== -1) groupSelected.value.splice(i, 1)
+}
 
 // イベント選択時に カテゴリチップ＋印刷済みバッジ＋新規登録フォーム を自動読み込み
 // （旧 ENROLL は手動の「読み込み」ボタンだったが、受付ではイベント確定が前提のため自動化・2026-12-29）
@@ -780,8 +787,14 @@ onMounted(async () => {
               :class="groupSelected.includes(m.number) ? 'border-primary bg-muted' : 'border-default'"
             >
               <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <label class="flex items-center gap-1 text-xs text-highlighted">
-                  <input type="checkbox" :value="m.number" v-model="groupSelected" :disabled="!m.number" />
+                <!-- 2027-01-01: ネイティブ checkbox（v-model 配列）→ UCheckbox＋toggleGroupMember。
+                     選択状態の判定（border-primary）と printGroup の groupSelected 読みは不変 -->
+                <div class="flex flex-wrap items-center gap-1 text-xs text-highlighted">
+                  <UCheckbox
+                    :model-value="!!m.number && groupSelected.includes(m.number)"
+                    :disabled="!m.number"
+                    @update:model-value="(v) => toggleGroupMember(m.number, v)"
+                  />
                   <span v-if="m.number" class="font-semibold">#{{ m.number }}</span>
                   <span
                     v-for="(v, k) in m.fields"
@@ -791,7 +804,7 @@ onMounted(async () => {
                     <span class="text-[10px] text-toned">{{ k }}</span>
                     <span class="font-semibold text-highlighted">{{ v }}</span>
                   </span>
-                </label>
+                </div>
                 <UBadge
                   v-if="m.printed"
                   color="neutral"

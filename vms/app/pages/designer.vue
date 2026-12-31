@@ -152,6 +152,28 @@ const orientationItems = [
   { label: "縦（portrait）", value: "portrait" as const },
   { label: "横長（landscape）", value: "landscape" as const },
 ]
+// 詳細パネル用（2027-01-01: ネイティブ select → USelect 化）。
+// size の「既定(base)」＝保存値 '' は Reka UI が空文字項目値を禁じるためセンチネルで表現。
+const SIZE_BASE = "__default__"
+const sourceItems = [
+  { label: "field（データ欄）", value: "field" },
+  { label: "text（固定文字）", value: "text" },
+]
+const sizeSelectItems = computed(() => [
+  { label: "既定(base)", value: SIZE_BASE },
+  // 名前未入力のサイズ行は値 '' になるため項目化しない（Reka UI の空文字禁止を回避）
+  ...sizes.value.filter((s) => s.name.trim() !== "").map((s) => ({ label: s.name, value: s.name })),
+])
+const wModeItems = [
+  { label: "fit（自動）", value: "fit" },
+  { label: "mm", value: "mm" },
+  { label: "roll（ロール幅）", value: "roll" },
+]
+const alignItems = [
+  { label: "左", value: "left" },
+  { label: "中央", value: "center" },
+  { label: "右", value: "right" },
+]
 
 // ---- 処理中フラグ（スピナー＋disabled・多重クリック防止） ----
 const busySave = ref(false)
@@ -187,7 +209,6 @@ function restoreSnap(s: string) {
   // 復元後に選択 index が範囲外にならないよう安全側へ
   if (selectedIdx.value !== null && selectedIdx.value >= rows.value.length) selectedIdx.value = null
   if (selectedGIdx.value !== null && selectedGIdx.value >= graphics.value.length) selectedGIdx.value = null
-  syncPanels()
 }
 function doUndo() {
   if (!undoStack.value.length) { toast.add({ title: "元に戻せる操作がありません", color: 'error', duration: 7000 }); return }
@@ -278,8 +299,6 @@ const fitWidths = ref<Record<number, number>>({})
 const wrapWidth = ref(0)
 const ticketEl = ref<HTMLElement | null>(null)
 const ticketWrapEl = ref<HTMLElement | null>(null)
-const detailEl = ref<HTMLElement | null>(null)
-const graphicDetailEl = ref<HTMLElement | null>(null)
 
 const geoLabelW = computed(() => Number(labelWidth.value) || 62) // 幾何用（hub renderCanvas: ||62）
 const maxBottom = computed(() => {
@@ -386,42 +405,15 @@ function graphicStyle(g: EditorGraphic) {
   }
 }
 
-// ---- 詳細パネルの値書込（非制御入力への反映・hub renderDetailPanel のミラー） ----
-// テキスト/数値入力は caret ジャンプ（小数入力・末尾空白）を避けるため非制御＋
-// 選択切替・ドラッグ終了・Undo/Redo・読込のタイミングでのみ値を書く。
-function syncPanels() {
-  nextTick(() => {
-    const r = selRow.value
-    const p = detailEl.value
-    if (p && r) {
-      const set = (key: string, v: string | number | undefined) => {
-        const el = p.querySelector<HTMLInputElement>(`[data-in="${key}"]`)
-        if (el) el.value = String(v ?? "")
-      }
-      set("field", r.field)
-      set("text", r.text)
-      set("prefix", r.prefix)
-      set("format", r.format)
-      set("x", r.xMm)
-      set("y", r.yMm)
-      set("wMm", r.wMode === "mm" ? r.wMm : undefined)
-    }
-    const g = selG.value
-    const gp = graphicDetailEl.value
-    if (gp && g) {
-      const set = (key: string, v: string | number | undefined) => {
-        const el = gp.querySelector<HTMLInputElement>(`[data-in="${key}"]`)
-        if (el) el.value = String(v ?? "")
-      }
-      set("x", g.xMm)
-      set("y", g.yMm)
-      set("w", g.widthMm)
-      set("h", g.heightMm)
-      set("t", g.thicknessMm)
-      set("r", g.cornerRadiusMm)
-    }
-  })
-}
+// ---- 詳細パネル（2027-01-01: Nuxt UI 化） ----
+// 旧実装は非制御入力（data-in 属性＋syncPanels の el.value 直書き＋on* が e.target を読む）
+// だったが、UInput/USelect/UCheckbox への controlled バインディング（:model-value＋
+// @update:model-value）に置き換えた。選択切替・ドラッグ終了・Undo/Redo・読込による
+// 外部変更は selRow/selG の reactive 再評価で自動的に入力欄へ反映されるため、
+// syncPanels と detailEl/graphicDetailEl は不要となり削除した。
+// ハンドラの意味（pushUndo の位置・クランプ・既定値フォールバック）は従来と同一。
+// 数値入力は受信中の中間値（「12.」等）で input.value が空になるため、
+// 空文字の update は無視して直前の値を保持する（入力中の値上書き防止）。
 
 const selRow = computed(() =>
   selectedIdx.value !== null && selectedIdx.value < rows.value.length ? rows.value[selectedIdx.value] : null,
@@ -436,12 +428,10 @@ function selectRow(i: number) {
   selectedIdx.value = i
   selectedGIdx.value = null
   selInfo.value = `ボックス ${i + 1} を選択中`
-  syncPanels()
 }
 function selectGraphic(i: number) {
   selectedIdx.value = null
   selectedGIdx.value = i
-  syncPanels()
 }
 
 // ---- ドラッグ配置（重なり透過選択・hub の onDown/onMove/onUp ミラー） ----
@@ -498,7 +488,6 @@ function onDown(e: MouseEvent) {
       selectedIdx.value = null
       selectedGIdx.value = null
       selInfo.value = ""
-      syncPanels()
     }
     return
   }
@@ -599,7 +588,6 @@ function onUp() {
   dragEpoch.value++ // スケール凍結解除 → 強制再評価
   selInfo.value = ((!moved && lastHitCount > 1) ? `（${lastHitCount}対象重なり・同一点再クリックで奥へ）` : "") +
     (isG ? `Graphic #${idx + 1} を選択中` : `ボックス ${idx + 1} を選択中`)
-  syncPanels() // graphic 詳細（幅・高さの入力欄）へ反映
 }
 
 function onResize() {
@@ -643,14 +631,12 @@ function addRow() {
   r.yMm = nextFreeY()
   rows.value.push(r)
   selectedIdx.value = rows.value.length - 1
-  syncPanels()
 }
 function delRow() {
   if (selectedIdx.value === null || selectedIdx.value >= rows.value.length) return
   pushUndo(snapDesign())
   rows.value.splice(selectedIdx.value, 1)
   selectedIdx.value = null
-  syncPanels()
 }
 function addSize() {
   sizes.value.push({ name: "", mm: 6 }) // hub: pushUndo なし（ミラー）
@@ -661,11 +647,22 @@ function removeSize(i: number) {
 function toggleSizePanel() {
   sizePanelOpen.value = !sizePanelOpen.value
 }
-function onSizeName(e: Event, i: number) {
-  sizes.value[i].name = (e.target as HTMLInputElement).value.trim()
+// 2027-01-01: Nuxt UI 化。ハンドラは UInput/USelect/UCheckbox の値受け（@update:model-value）
+// 方式へ変更。pushUndo の位置・クランプ・既定値フォールバックは旧 e.target 版と同一意味。
+// 数値入力の空文字（受信中の中間値）は無視して直前の値を保持する（入力中の値上書き防止）。
+function numVal(v: unknown): number | null {
+  const s = String(v ?? "")
+  if (s === "") return null
+  const n = parseFloat(s)
+  return isNaN(n) ? null : n
 }
-function onSizeMm(e: Event, i: number) {
-  sizes.value[i].mm = parseFloat((e.target as HTMLInputElement).value) || 0
+function onSizeName(v: unknown, i: number) {
+  sizes.value[i].name = String(v ?? "").trim()
+}
+function onSizeMm(v: unknown, i: number) {
+  const n = numVal(v)
+  if (n === null) return
+  sizes.value[i].mm = n || 0
 }
 
 // ---- グラフィックの追加削除 ----
@@ -687,75 +684,84 @@ function delGraphic() {
   pushUndo(snapDesign())
   graphics.value.splice(selectedGIdx.value, 1)
   selectedGIdx.value = null
-  syncPanels()
 }
 
 // ---- 詳細パネルの入力（hub のハンドラミラー・pushUndo の位置も同一） ----
-function onSourceChange(e: Event) {
+// 2027-01-01: Nuxt UI 化（値受け方式）。size の「既定(base)」はセンチネル SIZE_BASE で表現
+// （Reka UI の Select は項目値に空文字列を禁じる・保存値は従来どおり ''）。
+function onSourceChange(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.source = (e.target as HTMLSelectElement).value as "field" | "text"
+  selRow.value!.source = String(v) as "field" | "text"
 }
-function onFieldKey(e: Event) {
+function onFieldKey(v: unknown) {
   if (selRow.value === null) return
   pushUndo(snapDesign())
-  selRow.value!.field = (e.target as HTMLInputElement).value.trim()
+  selRow.value!.field = String(v ?? "").trim()
 }
-function onFixedText(e: Event) {
+function onFixedText(v: unknown) {
   if (selRow.value === null) return
   pushUndo(snapDesign())
-  selRow.value!.text = (e.target as HTMLInputElement).value
+  selRow.value!.text = String(v ?? "")
 }
-function onPrefix(e: Event) {
+function onPrefix(v: unknown) {
   if (selRow.value === null) return
   pushUndo(snapDesign())
-  selRow.value!.prefix = (e.target as HTMLInputElement).value
+  selRow.value!.prefix = String(v ?? "")
 }
-function onFormat(e: Event) {
+function onFormat(v: unknown) {
   if (selRow.value === null) return
   pushUndo(snapDesign())
-  selRow.value!.format = (e.target as HTMLInputElement).value.trim()
+  selRow.value!.format = String(v ?? "").trim()
 }
-function onSizeSel(e: Event) {
+function onSizeSel(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.size = (e.target as HTMLSelectElement).value
+  const s = String(v)
+  selRow.value!.size = s === SIZE_BASE ? "" : s
 }
-function onBold(e: Event) { if (selRow.value === null) return; selRow.value!.bold = (e.target as HTMLInputElement).checked }
-function onItalic(e: Event) { if (selRow.value === null) return; selRow.value!.italic = (e.target as HTMLInputElement).checked }
-function onUnderline(e: Event) { if (selRow.value === null) return; selRow.value!.underline = (e.target as HTMLInputElement).checked }
-function onX(e: Event) {
+function onBold(v: unknown) { if (selRow.value === null) return; selRow.value!.bold = !!v }
+function onItalic(v: unknown) { if (selRow.value === null) return; selRow.value!.italic = !!v }
+function onUnderline(v: unknown) { if (selRow.value === null) return; selRow.value!.underline = !!v }
+function onX(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.xMm = Math.max(0, parseFloat((e.target as HTMLInputElement).value) || 0)
+  const n = numVal(v)
+  if (n === null) return
+  selRow.value!.xMm = Math.max(0, n)
 }
-function onY(e: Event) {
+function onY(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.yMm = Math.max(0, parseFloat((e.target as HTMLInputElement).value) || 0)
+  const n = numVal(v)
+  if (n === null) return
+  selRow.value!.yMm = Math.max(0, n)
 }
-function onWMode(e: Event) {
+function onWMode(v: unknown) {
   if (selRow.value === null) return
-  const v = (e.target as HTMLSelectElement).value
-  selRow.value!.wMode = v
+  const s = String(v)
+  selRow.value!.wMode = s
   // mm 切替時に幅が未設定ならラベル幅を初期値（hub ミラー・幾何フォールバック 62）
-  if (v === "mm" && !selRow.value!.wMm) selRow.value!.wMm = Number(labelWidth.value) || 62
-  syncPanels()
+  if (s === "mm" && !selRow.value!.wMm) selRow.value!.wMm = Number(labelWidth.value) || 62
 }
-function onWMm(e: Event) {
+function onWMm(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.wMm = Math.max(0, parseFloat((e.target as HTMLInputElement).value) || 0)
+  const n = numVal(v)
+  if (n === null) return
+  selRow.value!.wMm = Math.max(0, n)
 }
-function onAlign(e: Event) {
+function onAlign(v: unknown) {
   if (selRow.value === null) return
-  selRow.value!.align = (e.target as HTMLSelectElement).value
+  selRow.value!.align = String(v)
 }
 function onGridStepChange() {
   // hub ミラー: gridStep 変更後スナップショットを push（変更前の capture ではない point-in-time 動作）
   pushUndo(snapDesign())
 }
-// graphic 詳細入力（hub bindGraphicInput ミラー: 1 keystroke ごと pushUndo＋NaN 安全）
+// graphic 詳細入力（hub bindGraphicInput ミラー: NaN 安全。2027-01-01: 値受け方式へ。
+// 空文字＝受信中の中間値は無視、数値のみ反映）
 function mkGraphicSetter(key: "xMm" | "yMm" | "widthMm" | "heightMm" | "thicknessMm" | "cornerRadiusMm") {
-  return (e: Event) => {
+  return (v: unknown) => {
     if (selG.value === null) return
-    const n = parseFloat((e.target as HTMLInputElement).value)
-    ;(selG.value as unknown as Record<string, number>)[key] = isNaN(n) ? 0 : n
+    const n = numVal(v)
+    if (n === null) return
+    ;(selG.value as unknown as Record<string, number>)[key] = n
   }
 }
 const onGdX = mkGraphicSetter("xMm")
@@ -857,7 +863,6 @@ function loadDesignIntoEditor(d: TicketDesign) {
   }))
   fitWidths.value = {}
   canvasVisible.value = true
-  syncPanels()
   // 描画後に autoFitCheck（収まらなければ fit ON → 再描画は reactive）
   nextTick(() => { autoFitCheck() })
 }
@@ -1029,7 +1034,8 @@ onUnmounted(() => {
       <div v-show="canvasVisible" class="canvas">
         <div class="secLabel">プレビュー（ボックスをドラッグで配置・重なりは同一点を再クリックで奥の対象へ・approximate）</div>
         <div class="canvasBar">
-          <label class="chk"><input type="checkbox" v-model="gridSnap" /><span>グリッド吸着</span></label>
+          <!-- 2027-01-01: ネイティブ checkbox → UCheckbox（bar は flex なので横並びのまま） -->
+          <UCheckbox v-model="gridSnap" label="グリッド吸着" />
           <!-- 2026-12-31: USelect 化（onGridStepChange は point-in-time の hub ミラー＝順序不問） -->
           <USelect v-model="gridStep" :items="gridStepItems" class="w-15" @update:modelValue="onGridStepChange" />
           <span class="muted">mm グリッド</span>
@@ -1037,7 +1043,7 @@ onUnmounted(() => {
           <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomOut">−</UButton>
           <span class="muted">{{ zoomLabel }}</span>
           <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomIn">＋</UButton>
-          <label class="chk"><input type="checkbox" v-model="fitWidth" /><span>横幅に fit</span></label>
+          <UCheckbox v-model="fitWidth" label="横幅に fit" />
         </div>
         <!-- 選択メッセージ行: 行数固定・常時領域予約（券面位置をクリック間で不変に保つ） -->
         <div class="selLine muted">{{ selInfo }}</div>
@@ -1064,8 +1070,9 @@ onUnmounted(() => {
               <UInput type="number" v-model="labelWidth" class="numInput" />
             </UFormField>
           </div>
-          <label class="chk"><input type="checkbox" v-model="continuous" /><span>連続用紙</span></label>
-          <label class="chk"><input type="checkbox" v-model="autoCut" /><span>自動カット</span></label>
+          <!-- 2027-01-01: ネイティブ checkbox → UCheckbox -->
+          <UCheckbox v-model="continuous" label="連続用紙" />
+          <UCheckbox v-model="autoCut" label="自動カット" />
           <div>
             <UFormField label="印刷方向">
               <USelect v-model="orientation" :items="orientationItems" class="min-w-35" />
@@ -1075,13 +1082,12 @@ onUnmounted(() => {
 
         <div class="secLabel">文字サイズ（名前 → mm）</div>
         <!-- 概要（読み取り専用）は常時表示・編集パネルは既定非表示でトグルから表示
-             2026-12-31: 入力欄は onSizeName/onSizeMm が e.target.value を読むためネイティブ input を
-             維持（UInput 化はハンドラ修正が必要＝データロジック不変の規約に抵触） -->
+             2027-01-01: ネイティブ input → UInput（ハンドラは値受け方式へ変更済み・同期機構は不要） -->
         <div v-show="!sizePanelOpen" class="muted">{{ sizeSummaryText }}</div>
         <div v-show="sizePanelOpen">
           <div v-for="(s, i) in sizes" :key="i" class="sizeRow">
-            <input :value="s.name" placeholder="名前" class="sizeName" @input="onSizeName($event, i)" />
-            <input type="number" :value="s.mm" class="sizeMm" @input="onSizeMm($event, i)" />
+            <UInput :model-value="s.name" placeholder="名前" class="flex-1" @update:model-value="onSizeName($event, i)" />
+            <UInput type="number" :model-value="s.mm" class="w-20" @update:model-value="onSizeMm($event, i)" />
             <UButton size="sm" variant="outline" color="neutral" @click="removeSize(i)">削除</UButton>
           </div>
         </div>
@@ -1107,76 +1113,62 @@ onUnmounted(() => {
           <UButton size="sm" color="error" variant="outline" class="justify-center" :disabled="selectedIdx === null" @click="delRow">選択を削除</UButton>
         </div>
 
-        <!-- 詳細パネル: 非制御入力（data-in＋syncPanels の el.value 直書き＋on* が e.target を読む）
-             のためネイティブ input/select/checkbox を維持（2026-12-31・hub renderDetailPanel ミラー。
-             UInput/USelect 化はハンドラと syncPanels の修正が必要＝データロジック不変の規約に抵触） -->
+        <!-- 詳細パネル: 2027-01-01 Nuxt UI 化（USelect/UInput/UCheckbox の controlled バインディング）。
+             外部変更（選択切替・ドラッグ終了・Undo/Redo・読込）は selRow の reactive 再評価で
+             自動反映される（旧 syncPanels の役割は不要）。size の「既定」はセンチネル SIZE_BASE。 -->
         <div v-if="selRow" class="secLabel">選択中の項目 — 詳細</div>
-        <div v-if="selRow" ref="detailEl" class="detailPanel">
+        <div v-if="selRow" class="detailPanel">
           <div class="detailGroup">
             <div>
               <label class="lbl">ソース</label>
-              <select class="selW" :value="selRow.source" @change="onSourceChange">
-                <option value="field">field（データ欄）</option>
-                <option value="text">text（固定文字）</option>
-              </select>
+              <USelect :model-value="selRow.source" :items="sourceItems" class="w-full" @update:model-value="onSourceChange" />
             </div>
             <div v-show="isFieldSrc">
               <label class="lbl">field キー</label>
-              <input class="inpW" data-in="field" placeholder="field キー" list="fieldKeys" @input="onFieldKey($event)" />
+              <UInput :model-value="selRow.field" placeholder="field キー" list="fieldKeys" class="w-full" @update:model-value="onFieldKey" />
             </div>
             <div v-show="!isFieldSrc">
               <label class="lbl">固定文</label>
-              <input class="inpW" data-in="text" placeholder="固定文" @input="onFixedText($event)" />
+              <UInput :model-value="selRow.text" placeholder="固定文" class="w-full" @update:model-value="onFixedText" />
             </div>
             <div v-show="isFieldSrc">
               <label class="lbl">prefix</label>
-              <input class="inpW" data-in="prefix" placeholder="prefix" @input="onPrefix($event)" />
+              <UInput :model-value="selRow.prefix" placeholder="prefix" class="w-full" @update:model-value="onPrefix" />
             </div>
             <div v-show="isFieldSrc">
               <label class="lbl">format</label>
-              <input class="inpW" data-in="format" placeholder="format（例 hh:mm）" @input="onFormat($event)" />
+              <UInput :model-value="selRow.format" placeholder="format（例 hh:mm）" class="w-full" @update:model-value="onFormat" />
             </div>
           </div>
           <div class="detailGroup">
             <div>
               <label class="lbl">サイズ</label>
-              <select class="selW" :value="selRow.size" @change="onSizeSel">
-                <option value="">既定(base)</option>
-                <option v-for="s in sizes" :key="s.name" :value="s.name">{{ s.name }}</option>
-              </select>
+              <USelect :model-value="selRow.size || SIZE_BASE" :items="sizeSelectItems" class="w-full" @update:model-value="onSizeSel" />
             </div>
-            <label class="chk"><input type="checkbox" :checked="selRow.bold" @change="onBold($event)" /><span>太字</span></label>
-            <label class="chk"><input type="checkbox" :checked="selRow.italic" @change="onItalic($event)" /><span>斜体</span></label>
-            <label class="chk"><input type="checkbox" :checked="selRow.underline" @change="onUnderline($event)" /><span>下線</span></label>
+            <UCheckbox :model-value="!!selRow.bold" label="太字" @update:model-value="onBold" />
+            <UCheckbox :model-value="!!selRow.italic" label="斜体" @update:model-value="onItalic" />
+            <UCheckbox :model-value="!!selRow.underline" label="下線" @update:model-value="onUnderline" />
           </div>
           <div class="detailGroup">
             <div>
               <label class="lbl">x (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="x" @input="onX($event)" />
+              <UInput type="number" step="0.5" :model-value="selRow.xMm" class="w-20" @update:model-value="onX" />
             </div>
             <div>
               <label class="lbl">y (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="y" @input="onY($event)" />
+              <UInput type="number" step="0.5" :model-value="selRow.yMm" class="w-20" @update:model-value="onY" />
             </div>
             <div>
               <label class="lbl">幅モード</label>
-              <select class="selW" :value="selRow.wMode || 'roll'" @change="onWMode($event)">
-                <option value="fit">fit（自動）</option>
-                <option value="mm">mm</option>
-                <option value="roll">roll（ロール幅）</option>
-              </select>
+              <USelect :model-value="selRow.wMode || 'roll'" :items="wModeItems" class="w-full" @update:model-value="onWMode" />
             </div>
             <div>
               <label class="lbl">幅 (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="wMm" :disabled="selRow.wMode !== 'mm'" @input="onWMm($event)" />
+              <UInput type="number" step="0.5" :model-value="selRow.wMode === 'mm' ? String(selRow.wMm ?? '') : ''" :disabled="selRow.wMode !== 'mm'" class="w-20" @update:model-value="onWMm" />
             </div>
             <div>
               <label class="lbl">寄せ</label>
-              <select class="selW" :value="selRow.align || 'left'" @change="onAlign($event)">
-                <option value="left">左</option>
-                <option value="center">中央</option>
-                <option value="right">右</option>
-              </select>
+              <USelect :model-value="selRow.align || 'left'" :items="alignItems" class="w-full" @update:model-value="onAlign" />
             </div>
           </div>
         </div>
@@ -1194,33 +1186,33 @@ onUnmounted(() => {
             <span class="txt">{{ graphicSummary(g) }}</span>
           </div>
         </div>
-        <!-- graphic 詳細も同様: 非制御入力のためネイティブ維持（上記 selRow 詳細の注記と同一・2026-12-31） -->
+        <!-- graphic 詳細も同様: 2027-01-01 Nuxt UI 化（selRow 詳細と同じ controlled バインディング） -->
         <div v-if="selG" class="secLabel">選択中の graphic — 詳細</div>
-        <div v-if="selG" ref="graphicDetailEl" class="detailPanel">
+        <div v-if="selG" class="detailPanel">
           <div class="detailGroup">
             <div>
               <label class="lbl">x (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="x" @input="onGdX($event)" />
+              <UInput type="number" step="0.5" :model-value="selG.xMm" class="w-20" @update:model-value="onGdX" />
             </div>
             <div>
               <label class="lbl">y (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="y" @input="onGdY($event)" />
+              <UInput type="number" step="0.5" :model-value="selG.yMm" class="w-20" @update:model-value="onGdY" />
             </div>
             <div>
               <label class="lbl">幅／長さ (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="w" @input="onGdW($event)" />
+              <UInput type="number" step="0.5" :model-value="selG.widthMm" class="w-20" @update:model-value="onGdW" />
             </div>
             <div v-show="selG.kind === 'box'">
               <label class="lbl">高さ (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="h" @input="onGdH($event)" />
+              <UInput type="number" step="0.5" :model-value="selG.heightMm" class="w-20" @update:model-value="onGdH" />
             </div>
             <div>
               <label class="lbl">太さ (mm)</label>
-              <input type="number" step="0.1" class="numSm" data-in="t" @input="onGdT($event)" />
+              <UInput type="number" step="0.1" :model-value="selG.thicknessMm" class="w-20" @update:model-value="onGdT" />
             </div>
             <div v-show="selG.kind === 'box'">
               <label class="lbl">角丸 (mm)</label>
-              <input type="number" step="0.5" class="numSm" data-in="r" @input="onGdR($event)" />
+              <UInput type="number" step="0.5" :model-value="selG.cornerRadiusMm" class="w-20" @update:model-value="onGdR" />
             </div>
           </div>
         </div>
@@ -1264,21 +1256,16 @@ onUnmounted(() => {
 .lbl { display: block; margin-bottom: 4px; font-weight: 600; font-size: 12px; }
 .muted { color: var(--ui-text-muted); font-size: 11px; }
 
-/* 入力（hub の select,input ミラー・詳細パネル等のネイティブ入力用）
-   2026-12-31: 枠色をセマンティックトークンへ */
-input, select { box-sizing: border-box; padding: 7px; border: 1px solid var(--ui-border); border-radius: 6px; font-size: 13px; }
+/* 2027-01-01: ネイティブ input/select を廃止（詳細パネル・サイズ欄とも UInput/USelect 化）。
+   旧 input,select/.selW/.inpW/.numSm ルールは未使用のため削除。
+   .numInput は UInput の root（幅 84px）に付与して維持。 */
 .numInput { width: 84px; }
-.selW { width: 100%; }
-.inpW { width: 100%; }
-.numSm { width: 80px; }
 
 /* 2026-12-31: .btn/.btn-primary/.btn-danger/.btnSmall は UButton へ置換したため削除
    （danger は color="error" variant="outline"・spinner は UButton の :loading へ） */
 
+/* 2027-01-01: .chk（ネイティブ checkbox ラベル）は UCheckbox 化のため削除 */
 .rowGrid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 8px; }
-.chk { display: flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; }
-.chk input { width: auto; margin: 0; }
-.chk span { margin: 0; }
 
 /* ボックスリスト＋選択中1件の詳細パネル（hub ミラー）
    2026-12-31: 灰系の枠・文字色をセマンティックトークンへ（選択時の青系アクセントは据え置き） */
@@ -1293,15 +1280,14 @@ input, select { box-sizing: border-box; padding: 7px; border: 1px solid var(--ui
 .detailGroup { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .detailGroup:last-child { margin-bottom: 0; }
 .detailGroup > div { flex: 1; min-width: 105px; }
-.detailGroup select, .detailGroup input { width: 100%; }
+/* 2027-01-01: 幅指定は UInput/USelect の class（w-full/w-20）へ移行済みでこのルールは不要 */
 .btnRow { display: flex; gap: 8px; margin-bottom: 8px; }
 .btnRow button { flex: 1; } /* UButton の root <button> にも一致（2026-12-31） */
 
 /* 文字サイズ: 操作行は gap 10px・flex:1 なし＝自然幅（折叠＋操作行のレイアウト規約）
    2026-12-31: UButton 化しても .sizeBtnRow button は <button> 要素に一致し自然幅を維持 */
+/* 2027-01-01: .sizeName/.sizeMm は UInput の class（flex-1/w-20）へ移行済みで削除 */
 .sizeRow { display: flex; gap: 8px; margin-bottom: 8px; }
-.sizeName { flex: 1; }
-.sizeMm { flex: 0 0 auto; width: 80px; }
 .sizeBtnRow { display: flex; gap: 10px; margin: 10px 0; }
 .sizeBtnRow button { flex: 0 0 auto; } /* 縦積み化・flex:1 付与は行わない（過去事故の再発防止） */
 

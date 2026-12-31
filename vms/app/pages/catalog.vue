@@ -126,9 +126,19 @@ function editEntry(e: CatalogEntry) {
   fStatus.value = e.status || 'open'
 }
 
-// 行を削除（削除前に確認。成功後に一覧を再読込）
-async function removeEntry(e: CatalogEntry) {
-  if (!window.confirm(`catalog の行「${e.eventCode}」を削除しますか？\n（名簿シート自体は削除されません）`)) return
+// 行を削除（2027-01-01: window.confirm → UModal 確認ダイアログ。削除処理本体は不変）
+const delTarget = ref<CatalogEntry | null>(null)
+const delOpen = computed({
+  get: () => delTarget.value !== null,
+  set: (v: boolean) => { if (!v) delTarget.value = null },
+})
+function askRemoveEntry(e: CatalogEntry) {
+  delTarget.value = e
+}
+async function confirmRemoveEntry() {
+  const e = delTarget.value
+  delTarget.value = null
+  if (!e) return
   saving.value = true
   try {
     // eventCode はクエリで送る（DELETE body は Nitro readBody が workerd でクラッシュするため）
@@ -212,8 +222,8 @@ onMounted(loadCatalog)
                 color="neutral"
               >シートを開く</UButton>
               <UButton size="xs" variant="outline" color="neutral" @click="editEntry(e)">編集</UButton>
-              <!-- 削除（危険操作）: 旧 .btn＋赤ホバー → color="error" outline。window.confirm は据え置き -->
-              <UButton color="error" variant="outline" size="xs" @click="removeEntry(e)">削除</UButton>
+              <!-- 削除（危険操作）: color="error" outline。確認は 2027-01-01 に UModal 化（window.confirm 廃止） -->
+              <UButton color="error" variant="outline" size="xs" @click="askRemoveEntry(e)">削除</UButton>
             </span>
           </div>
         </div>
@@ -257,5 +267,27 @@ onMounted(loadCatalog)
         <UButton :loading="saving" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</UButton>
       </div>
     </UCard>
+
+    <!-- 2027-01-01: 削除確認ダイアログ（window.confirm → UModal・Nuxt UI）。
+         overlay/セーフエリア/focus はライブラリ委譲。OK で confirmRemoveEntry（処理本体は不変） -->
+    <UModal v-model:open="delOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">catalog の行を削除</h3>
+          </template>
+          <p class="text-sm text-muted">
+            「{{ delTarget?.eventCode }}」を削除しますか？<br />
+            （名簿シート自体は削除されません）
+          </p>
+          <template #footer>
+            <div class="flex justify-end gap-2">
+              <UButton variant="outline" color="neutral" @click="delOpen = false">キャンセル</UButton>
+              <UButton color="error" :loading="saving" @click="confirmRemoveEntry">削除</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
   </div>
 </template>
