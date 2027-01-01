@@ -210,7 +210,7 @@ const printing = ref(false)
 // 「探して印刷」の結果からメンバー1人の「グループを印刷」でグループ全員を表示→選んで印刷。
 // 遅参者はチェックを外して後で個別印刷する。
 const groupLoading = ref(false)
-const groupError = ref('')
+// 2027-01-01: groupError は廃止（エラーはトーストへ。パネルは「取得成功」の時のみ表示）
 const groupName = ref('')
 const groupMembers = ref<GroupMember[]>([])
 const groupSelected = ref<string[]>([]) // 選択中の受付番号（既定: 未印刷の全員）
@@ -250,8 +250,11 @@ async function runSearch() {
     })
     searchResults.value = j.matches ?? []
   } catch (e) {
+    // 2027-01-01: インラインエラー表示 → トースト（操作結果は一時情報としてトーストが自然）。
+    // searchError は「ヒットなし案内・ヒントを出さない」ためのゲートフラグとしてのみ保持。
     searchError.value = errMsg(e)
     searchResults.value = []
+    toast.add({ title: `検索失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     searching.value = false
   }
@@ -357,17 +360,18 @@ async function doPrint(m: SearchMatch, reprint = false) {
 
 // 検索結果のメンバー1人（受付番号）からグループ全員を取得し、チェック一覧表示（2026-12-29 代表者受付）
 async function loadGroupFor(identifier: string) {
+  // 2027-01-01: エラー表示をインライン → トーストへ（例: ハブの「…が見つかりません」）。
+  // 失敗時はパネルを表示せず、トーストのみで伝える。
   if (!selectedEvent.value) {
-    groupError.value = 'まずイベントを選んでください'
+    toast.add({ title: 'まずイベントを選んでください', color: 'error', duration: 7000 })
     return
   }
   const q = identifier.trim()
   if (!q) {
-    groupError.value = 'メンバーの受付番号が不明です'
+    toast.add({ title: 'メンバーの受付番号が不明です', color: 'error', duration: 7000 })
     return
   }
   groupLoading.value = true
-  groupError.value = ''
   groupName.value = ''
   groupMembers.value = []
   groupSelected.value = []
@@ -380,7 +384,7 @@ async function loadGroupFor(identifier: string) {
     // 既定選択: 「未印刷」の全員（印刷済みはバッジ付き・既定では外す。再印刷したいときだけ手動選択）
     groupSelected.value = groupMembers.value.filter((m) => !m.printed && m.number).map((m) => m.number)
   } catch (e) {
-    groupError.value = errMsg(e)
+    toast.add({ title: errMsg(e), color: 'error', duration: 7000 })
   } finally {
     groupLoading.value = false
   }
@@ -476,7 +480,6 @@ watch(selectedEvent, (ev) => {
     groupName.value = ''
     groupMembers.value = []
     groupSelected.value = []
-    groupError.value = ''
   }
 })
 
@@ -692,7 +695,7 @@ onMounted(async () => {
            2026-12-31: 行コンテナは border-default/bg-muted、ステータス pill は UBadge へ（セマンティックカラー） -->
       <div class="min-h-[9rem]">
       <p v-if="searching" class="mt-2 text-xs text-muted">検索中…</p>
-      <p v-else-if="searchError" class="mt-2 text-xs text-error">検索失敗: {{ searchError }}</p>
+      <!-- 2027-01-01: 検索失敗のインライン表示は廃止（トーストへ・searchError は表示ゲートのみ） -->
 
       <!-- 検索結果（タップで印刷・印刷済みバッジ） -->
       <div v-if="searchResults.length" class="mt-2 flex flex-col gap-2">
@@ -765,9 +768,9 @@ onMounted(async () => {
            メンバー1人を起点にグループ全員をチェック表示→選んで印刷。遅参者は外して後で個別印刷。
            2026-12-31: 行コンテナは border-default/bg-muted（選択中は border-primary）、
            pill は UBadge、印刷ボタンは UButton(:loading) へ（セマンティックカラー） -->
-      <template v-if="groupMembers.length || groupLoading || groupError">
+      <!-- 2027-01-01: エラー時はパネルを出さない（トーストへ）。取得中と成功時のみ表示 -->
+      <template v-if="groupMembers.length || groupLoading">
         <p v-if="groupLoading" class="mt-2 text-xs text-muted">グループを取得中…</p>
-        <p v-else-if="groupError" class="mt-2 text-xs text-error">{{ groupError }}</p>
         <template v-else-if="groupMembers.length">
           <p class="mt-2 text-xs text-muted">
             グループ <strong>{{ groupName }}</strong> ・ {{ groupMembers.length }} 名
