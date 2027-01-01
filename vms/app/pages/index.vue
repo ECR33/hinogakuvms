@@ -82,9 +82,18 @@ watch(loggedIn, (v) => {
           <template #header>
             <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
           </template>
-          <p class="text-sm text-muted">
-            slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
+          <p class="text-sm font-semibold text-highlighted">この画面からできること</p>
+          <p class="mt-2 text-sm text-muted">
+            受付印刷のハブ画面です。イベントごとに準備状況（マッピング・デザイン）を確認でき、各画面へ移動できます。
           </p>
+          <p class="mt-2 text-sm text-muted">
+            はじめ方は次の流れです。<br />
+            1. <strong>catalog メンテ</strong>でイベント（名簿シート）を登録する<br />
+            2. <strong>MAPPER</strong>で名簿の列を印刷項目に割り当てる<br />
+            3. <strong>デザイナー</strong>で券面デザインを作成し、MAPPER の設定で選ぶ<br />
+            4. 当日は<strong>受付</strong>で参加者を探して印刷する
+          </p>
+          <p class="mt-2 text-sm text-muted">利用には hinogaku テナントの役員としてログインしている必要があります。</p>
           <template #footer>
             <div class="flex justify-end">
               <UButton @click="helpOpen = false">閉じる</UButton>
