@@ -554,20 +554,33 @@ onMounted(async () => {
             size="xs"
             :aria-expanded="helpOpen"
             title="使い方の説明"
-            @click="helpOpen = !helpOpen"
+            @click="helpOpen = true"
           >?</UButton>
         </div>
       </div>
 
-      <!-- ヘルプ（説明・普段は非表示・? で開閉）: toggle＋UCard（index.vue と同じ流儀・振る舞い不変） -->
-      <UCard v-if="helpOpen" class="mb-4">
-        <p class="text-xs text-muted">
-          参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
-          ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
-          <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
-        </p>
-        <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
-      </UCard>
+      <!-- ヘルプ（2027-01-01: インラインパネル → UModal）。? は恒常トリガー・⋯（操作系）と
+           役割が異なるため統合しない（designer/index は ⋯ を持たず ? のみ＝恒常）。
+           説明は読み取り専用のため、画面を隠さないモーダルでも短文故に実害なし。 -->
+      <UModal v-model:open="helpOpen">
+        <template #content>
+          <UCard>
+            <template #header>
+              <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
+            </template>
+            <p class="text-sm text-muted">
+              参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
+              ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
+              <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
+            </p>
+            <template #footer>
+              <div class="flex justify-end">
+                <UButton @click="helpOpen = false">閉じる</UButton>
+              </div>
+            </template>
+          </UCard>
+        </template>
+      </UModal>
     </template>
     <h1 v-else class="mb-1 text-xl font-semibold">受付 — 受付を開始</h1>
 

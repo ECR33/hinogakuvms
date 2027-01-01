@@ -71,15 +71,28 @@ watch(loggedIn, (v) => {
         size="xs"
         :aria-expanded="helpOpen"
         title="使い方の説明"
-        @click="helpOpen = !helpOpen"
+        @click="helpOpen = true"
       >?</UButton>
     </div>
-    <UCard v-if="helpOpen" class="mb-4">
-      <p class="text-xs text-muted">
-        slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
-      </p>
-      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
-    </UCard>
+    <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・他ページと同じ流儀）。
+         ? は恒常トリガー（index は ⋯ を持たない）・⋯ と役割が異なるため統合しない。 -->
+    <UModal v-model:open="helpOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
+          </template>
+          <p class="text-sm text-muted">
+            slack2mail と同じ認証基盤（Google アカウント）でログインします。データは hinogaku テナント固定です。
+          </p>
+          <template #footer>
+            <div class="flex justify-end">
+              <UButton @click="helpOpen = false">閉じる</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
 
     <UCard v-if="!loggedIn">
       <p class="mb-3 text-sm text-highlighted">役員としてログインしてください</p>

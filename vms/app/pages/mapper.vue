@@ -240,17 +240,29 @@ onMounted(async () => {
           size="xs"
           :aria-expanded="helpOpen"
           title="使い方の説明"
-          @click="helpOpen = !helpOpen"
+          @click="helpOpen = true"
         >?</UButton>
       </div>
     </div>
-    <!-- ? ヘルプ（2026-12-31・振る舞いは同一: 既定閉・閉じるボタンで閉）: UCard＋text-muted 化 -->
-    <UCard v-if="helpOpen" class="mb-4">
-      <p class="text-xs text-muted">
-        catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
-      </p>
-      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
-    </UCard>
+    <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・enroll と同じ流儀）。
+         ? は恒常トリガー・⋯（操作系）と役割が異なるため統合しない。 -->
+    <UModal v-model:open="helpOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
+          </template>
+          <p class="text-sm text-muted">
+            catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
+          </p>
+          <template #footer>
+            <div class="flex justify-end">
+              <UButton @click="helpOpen = false">閉じる</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
 
     <UCard class="mb-4">
       <!-- 2026-12-31: select → USelect（items は label/value。「選択してください」は

@@ -178,19 +178,31 @@ onMounted(loadCatalog)
           size="xs"
           :aria-expanded="helpOpen"
           title="使い方の説明"
-          @click="helpOpen = !helpOpen"
+          @click="helpOpen = true"
         >?</UButton>
       </div>
     </div>
-    <!-- ? ヘルプ（2026-12-31・振る舞いは同一）: 既定閉・閉じるボタンで閉。UCard＋text-muted 化 -->
-    <UCard v-if="helpOpen" class="mb-4">
-      <p class="text-xs text-muted">
-        イベント（catalog 行）の追加・更新。spreadsheet_id は
-        <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
-        （Sheets API では新規 Spreadsheet を自動作成できません）。
-      </p>
-      <UButton class="mt-2" size="sm" variant="outline" color="neutral" @click="helpOpen = false">閉じる</UButton>
-    </UCard>
+    <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・enroll と同じ流儀）。
+         ? は恒常トリガー・⋯（操作系）と役割が異なるため統合しない。 -->
+    <UModal v-model:open="helpOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
+          </template>
+          <p class="text-sm text-muted">
+            イベント（catalog 行）の追加・更新。spreadsheet_id は
+            <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
+            （Sheets API では新規 Spreadsheet を自動作成できません）。
+          </p>
+          <template #footer>
+            <div class="flex justify-end">
+              <UButton @click="helpOpen = false">閉じる</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
 
     <UCard class="mb-4">
       <h2 class="mb-2 text-sm font-semibold text-highlighted">現在の catalog</h2>
