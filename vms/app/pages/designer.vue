@@ -1310,7 +1310,10 @@ onUnmounted(() => {
    2026-12-31: 券面 artwork・選択ハイライトの色はミラーのまま据え置き（変換規約: プレビューの
    artwork は app chrome に影響しないため置換しない） */
 .ticketWrap { overflow: auto; max-width: 100%; padding: 6px 0; }
-.ticket { position: relative; border: 2px solid #333; background: #fff; }
+/* box-sizing: content-box を明示（hub ミラー）。Tailwind preflight の border-box が
+   券面の内容領域を枠分（4px）狭くし、線・矩形が右端ではみ出していた（2027-01-01 修正）。
+   幅は wMm×scale＝内容幅として扱い、枠は外側に追加される hub と同じ geometry にする。 */
+.ticket { position: relative; box-sizing: content-box; border: 2px solid #333; background: #fff; }
 .tbox { position: absolute; white-space: nowrap; border: 1px solid transparent; cursor: grab; user-select: none; box-sizing: border-box; padding: 0 4px; background: transparent; }
 .tgraphic { position: absolute; box-sizing: border-box; cursor: grab; user-select: none; }
 .tgraphic.sel { outline: 1px dashed #2563eb; }
