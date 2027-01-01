@@ -228,21 +228,25 @@ onMounted(async () => {
          （旧「閉じる」ボタンは廃止）。 -->
     <div class="mb-4 flex items-start justify-between gap-x-3">
       <h1 class="text-xl font-semibold text-highlighted">MAPPER — 列割当</h1>
-      <div class="flex shrink-0 gap-1">
-        <!-- 2027-01-01: 固定幅 w-52 撤廃（itemLabel は truncate のため長いラベルが
-             切り捨てられていた）。Nuxt UI 標準の自動伸張に戻す。 -->
-        <UDropdownMenu v-model:open="menuOpen" :items="menuItems">
-          <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（名簿シート）">⋯</UButton>
-        </UDropdownMenu>
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          :aria-expanded="helpOpen"
-          title="使い方の説明"
-          @click="helpOpen = true"
-        >?</UButton>
-      </div>
+      <!-- 2027-01-01: ⋯／? をアプリバー（レイアウトの #page-actions）へ Teleport。
+           タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
+      <ClientOnly><Teleport to="#page-actions">
+        <div class="flex shrink-0 gap-1">
+          <!-- 2027-01-01: 固定幅 w-52 撤廃（itemLabel は truncate のため長いラベルが
+               切り捨てられていた）。Nuxt UI 標準の自動伸張に戻す。 -->
+          <UDropdownMenu v-model:open="menuOpen" :items="menuItems">
+            <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（名簿シート）">⋯</UButton>
+          </UDropdownMenu>
+          <UButton
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            :aria-expanded="helpOpen"
+            title="使い方の説明"
+            @click="helpOpen = true"
+          >?</UButton>
+        </div>
+      </Teleport></ClientOnly>
     </div>
     <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・enroll と同じ流儀）。
          ? は恒常トリガー・⋯（操作系）と役割が異なるため統合しない。 -->

@@ -535,28 +535,32 @@ onMounted(async () => {
             <span>{{ selectedEvent }}</span>
           </p>
         </div>
-        <div class="flex shrink-0 gap-1">
-          <!-- ⋯ メニュー（設定類・2027-01-01 刷新）: 窓口を設定／イベントを変更／名簿シート。
-               窓口は端末設定・イベントは受付対象のため、別項目・別モーダルで操作する。
-               固定幅は撤廃済み（Nuxt UI 標準＝min-w-32＋自動伸張）。 -->
-          <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
+        <!-- 2027-01-01: ⋯／? をアプリバー（レイアウトの #page-actions）へ Teleport。
+             タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
+        <ClientOnly><Teleport to="#page-actions">
+          <div class="flex shrink-0 gap-1">
+            <!-- ⋯ メニュー（設定類・2027-01-01 刷新）: 窓口を設定／イベントを変更／名簿シート。
+                 窓口は端末設定・イベントは受付対象のため、別項目・別モーダルで操作する。
+                 固定幅は撤廃済み（Nuxt UI 標準＝min-w-32＋自動伸張）。 -->
+            <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
+              <UButton
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                :aria-expanded="consoleMenuOpen"
+                title="受付の設定（窓口・イベント・名簿シート）"
+              >⋯</UButton>
+            </UDropdownMenu>
             <UButton
               variant="ghost"
               color="neutral"
               size="xs"
-              :aria-expanded="consoleMenuOpen"
-              title="受付の設定（窓口・イベント・名簿シート）"
-            >⋯</UButton>
-          </UDropdownMenu>
-          <UButton
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            :aria-expanded="helpOpen"
-            title="使い方の説明"
-            @click="helpOpen = true"
-          >?</UButton>
-        </div>
+              :aria-expanded="helpOpen"
+              title="使い方の説明"
+              @click="helpOpen = true"
+            >?</UButton>
+          </div>
+        </Teleport></ClientOnly>
       </div>
 
       <!-- ヘルプ（2027-01-01: インラインパネル → UModal）。? は恒常トリガー・⋯（操作系）と

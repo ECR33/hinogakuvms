@@ -1005,16 +1005,18 @@ onUnmounted(() => {
       <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : "保存" }}</UButton>
       <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
-           2026-12-31: ? トリガーは index.vue と同じ流儀（ghost・xs・右寄せは hdrHelp 維持） -->
-      <UButton
-        class="hdrHelp"
-        variant="ghost"
-        color="neutral"
-        size="xs"
-        :aria-expanded="helpOpen"
-        title="使い方の説明"
-        @click="helpOpen = true"
-      >?</UButton>
+           2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
+           保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
+      <ClientOnly><Teleport to="#page-actions">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :aria-expanded="helpOpen"
+          title="使い方の説明"
+          @click="helpOpen = true"
+        >?</UButton>
+      </Teleport></ClientOnly>
     </div>
     <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・他ページと同じ流儀）。
          ? は恒常トリガー（designer は ⋯ を持たない）・⋯ と役割が異なるため統合しない。 -->
@@ -1261,7 +1263,6 @@ onUnmounted(() => {
 .hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
 .hdrTitle { font-size: 18px; font-weight: 700; margin-right: 4px; }
 .hdrNote { margin-left: auto; }
-.hdrHelp { margin-left: auto; } /* ?（ヘルプ）ボタン・保管ノートと同じ右寄せ（UButton の root に適用） */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
 .barLabel { font-size: 12px; font-weight: 600; margin: 0; }
 

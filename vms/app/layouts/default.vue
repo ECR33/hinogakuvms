@@ -41,24 +41,30 @@ watch(
           Hinogaku VMS
         </NuxtLink>
 
-        <!-- デスクトップ（sm 以上）: 横並びナビ＋メール＋ログアウト -->
-        <div v-if="user" class="hidden items-center gap-x-3 sm:flex">
-          <nav class="flex items-center gap-x-2">
-            <UButton to="/" variant="ghost" color="neutral" size="sm">ホーム</UButton>
-            <!-- 「準備／当日」でグループ化: 準備＝作成・割当・デザイン ／ 当日＝受付 -->
-            <span class="text-[10px] font-medium text-toned">準備</span>
-            <span class="flex items-center gap-x-2">
-              <UButton to="/catalog" variant="ghost" color="neutral" size="sm">catalog</UButton>
-              <UButton to="/mapper" variant="ghost" color="neutral" size="sm">MAPPER</UButton>
-              <UButton to="/designer" variant="ghost" color="neutral" size="sm">券面デザイナー</UButton>
-            </span>
-            <span class="text-[10px] font-medium text-toned">当日</span>
-            <span class="flex items-center gap-x-2">
-              <UButton to="/enroll" variant="ghost" color="neutral" size="sm">受付</UButton>
-            </span>
-          </nav>
-          <span class="max-w-[14rem] truncate text-xs text-muted">{{ user.email }}</span>
-          <UButton size="xs" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
+        <!-- 2027-01-01: ページアクション領域。各ページのタイトル行にあった ⋯／? を
+             Teleport(defer) でここへ寄せる（アプリバー操作の標準パターン、タイトル行の
+             縦スペース節約）。空のときは幅 0 でレイアウトに影響なし。 -->
+        <div class="flex items-center gap-x-3">
+          <div id="page-actions" class="flex items-center gap-1"></div>
+          <!-- デスクトップ（sm 以上）: 横並びナビ＋メール＋ログアウト -->
+          <div v-if="user" class="hidden items-center gap-x-3 sm:flex">
+            <nav class="flex items-center gap-x-2">
+              <UButton to="/" variant="ghost" color="neutral" size="sm">ホーム</UButton>
+              <!-- 「準備／当日」でグループ化: 準備＝作成・割当・デザイン ／ 当日＝受付 -->
+              <span class="text-[10px] font-medium text-toned">準備</span>
+              <span class="flex items-center gap-x-2">
+                <UButton to="/catalog" variant="ghost" color="neutral" size="sm">catalog</UButton>
+                <UButton to="/mapper" variant="ghost" color="neutral" size="sm">MAPPER</UButton>
+                <UButton to="/designer" variant="ghost" color="neutral" size="sm">券面デザイナー</UButton>
+              </span>
+              <span class="text-[10px] font-medium text-toned">当日</span>
+              <span class="flex items-center gap-x-2">
+                <UButton to="/enroll" variant="ghost" color="neutral" size="sm">受付</UButton>
+              </span>
+            </nav>
+            <span class="max-w-[14rem] truncate text-xs text-muted">{{ user.email }}</span>
+            <UButton size="xs" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
+          </div>
         </div>
 
         <!-- モバイルのドロワー（2027-01-01: ヘッダーの「メニュー」ボタンを廃止）。
