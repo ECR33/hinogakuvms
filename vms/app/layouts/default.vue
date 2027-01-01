@@ -13,6 +13,8 @@ const menuOpen = ref(false)
 // 2027-01-01: メールアドレス＋ログアウトをアカウントドロップダウンへ統合（ヘッダーの混雑解消）。
 const accountItems = computed(() => [
   [{ label: user.value?.email ?? '', disabled: true, color: 'neutral' as const }],
+  // 2027-01-01: ホームの「（再ログイン）」リンクはヘッダーへ集約（メール表示と同居）。
+  [{ label: '再ログイン', to: '/login' }],
   [{ label: 'ログアウト', onSelect: () => logout() }],
 ])
 

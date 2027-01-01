@@ -9,7 +9,6 @@ interface EventStatus { eventCode: string; title: string; mappingOk: boolean; de
 const user = useSupabaseUser()
 const { busy, login } = useGoogleLogin()
 
-const email = computed(() => user.value?.email ?? '')
 const loggedIn = computed(() => !!user.value)
 
 const loadingConsole = ref(false)
@@ -113,11 +112,8 @@ watch(loggedIn, (v) => {
     </UCard>
 
     <div v-else>
-      <p class="mb-4 text-sm text-highlighted">
-        ログイン中: <span class="font-semibold">{{ email }}</span>
-        <NuxtLink to="/login" class="ml-2 text-xs text-muted underline">（再ログイン）</NuxtLink>
-      </p>
-
+      <!-- 2027-01-01: 「ログイン中: メール（再ログイン）」行を廃止。メール表示とログアウトは
+           ヘッダーのアカウントドロップダウン（レイアウト）と重複。再ログインもドロップダウンへ統合。 -->
       <!-- イベント毎の準備状況（C・2026-12-28）: 状況表示＋イベント別リンク -->
       <UCard class="mb-4">
         <h2 class="mb-1 text-sm font-semibold text-highlighted">イベントの準備</h2>
