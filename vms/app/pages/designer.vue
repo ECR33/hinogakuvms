@@ -1321,7 +1321,10 @@ onUnmounted(() => {
 /* box-sizing: content-box を明示（hub ミラー）。Tailwind preflight の border-box が
    券面の内容領域を枠分（4px）狭くし、線・矩形が右端ではみ出していた（2027-01-01 修正）。
    幅は wMm×scale＝内容幅として扱い、枠は外側に追加される hub と同じ geometry にする。 */
-.ticket { position: relative; box-sizing: content-box; border: 2px solid #333; background: #fff; }
+/* color: #222 を明示。券面は background:#fff 固定のため、アプリのセマンティック
+   色（ダークモードでは薄い文字色）を継承すると白地に薄い文字になる（2027-01-01 修正）。
+   線・枠（#222/#333）と同じ artwork 固定色で統一する。 */
+.ticket { position: relative; box-sizing: content-box; border: 2px solid #333; background: #fff; color: #222; }
 .tbox { position: absolute; white-space: nowrap; border: 1px solid transparent; cursor: grab; user-select: none; box-sizing: border-box; padding: 0 4px; background: transparent; touch-action: none; }
 .tgraphic { position: absolute; box-sizing: border-box; cursor: grab; user-select: none; touch-action: none; }
 .tgraphic.sel { outline: 1px dashed #2563eb; }
