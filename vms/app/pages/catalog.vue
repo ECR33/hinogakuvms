@@ -167,7 +167,9 @@ onMounted(loadCatalog)
     <div class="mb-4 flex items-start justify-between gap-x-3">
       <h1 class="text-xl font-semibold text-highlighted">catalog メンテ</h1>
       <div class="flex shrink-0 gap-1">
-        <UDropdownMenu v-model:open="menuOpen" :items="menuItems" :ui="{ content: 'w-52' }">
+        <!-- 2027-01-01: 固定幅 w-52 撤廃（itemLabel は truncate のため長いラベルが
+             切り捨てられていた）。Nuxt UI 標準の自動伸張に戻す。 -->
+        <UDropdownMenu v-model:open="menuOpen" :items="menuItems">
           <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（再読込・catalog シート）">⋯</UButton>
         </UDropdownMenu>
         <UButton

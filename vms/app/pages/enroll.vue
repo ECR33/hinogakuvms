@@ -531,11 +531,11 @@ onMounted(async () => {
         <div class="flex shrink-0 gap-1">
           <!-- ⋯ メニュー（設定類）: UDropdownMenu（項目タップで閉じる・外部リンクは自動 ↗）。
                振る舞いは従来どおり（イベント変更は画面ごと切り替わる・名簿シートは別タブ） -->
-          <UDropdownMenu
-            v-model:open="consoleMenuOpen"
-            :items="consoleMenuItems"
-            :ui="{ content: 'w-52' }"
-          >
+          <!-- 2027-01-01: 固定幅 w-52 を撤廃（itemLabel は truncate のため長いラベルが
+               切り捨てられていた）。Nuxt UI 標準＝min-w-32＋コンテンツ自動伸張に戻す。
+               content-bottom は group の外（パディングなし）に描画されるため、項目と
+               同じインセット（px-2.5）と上下余白を自前に与える。 -->
+          <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
             <UButton
               variant="ghost"
               color="neutral"
@@ -544,7 +544,7 @@ onMounted(async () => {
               title="受付の設定（イベント変更・名簿シート）"
             >⋯</UButton>
             <template #content-bottom>
-              <p class="text-[10px] text-toned">
+              <p class="px-2.5 pb-2 pt-1 text-[10px] leading-relaxed text-toned">
                 窓口番号の再設定は「イベントを変更」→ 選択画面で変更できます。
               </p>
             </template>
