@@ -221,33 +221,30 @@ onMounted(async () => {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明は ?（ヘルプ）へ、
-         対象名簿シートを開くは ⋯ メニューへ退避。本体はイベント選択＋列割当フォーム。
-         2026-12-31: Nuxt UI ネイティブ化（UDropdownMenu/UFormField/USelect/UCheckboxGroup・
-         セマンティックカラー）。⋯ メニューは項目タップ・外側クリックで自動クローズ
-         （旧「閉じる」ボタンは廃止）。 -->
-    <div class="mb-4 flex items-start justify-between gap-x-3">
-      <h1 class="text-xl font-semibold text-highlighted">MAPPER — 列割当</h1>
-      <!-- 2027-01-01: ⋯／? をアプリバー（レイアウトの #page-actions）へ Teleport。
-           タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
-      <ClientOnly><Teleport to="#page-actions">
-        <div class="flex shrink-0 gap-1">
-          <!-- 2027-01-01: 固定幅 w-52 撤廃（itemLabel は truncate のため長いラベルが
-               切り捨てられていた）。Nuxt UI 標準の自動伸張に戻す。 -->
-          <UDropdownMenu v-model:open="menuOpen" :items="menuItems">
-            <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（名簿シート）">⋯</UButton>
-          </UDropdownMenu>
-          <UButton
-            variant="ghost"
-            color="neutral"
-            size="xs"
-            :aria-expanded="helpOpen"
-            title="使い方の説明"
-            @click="helpOpen = true"
-          >?</UButton>
-        </div>
-      </Teleport></ClientOnly>
-    </div>
+    <!-- 2027-01-01: h1 をアプリバー（#page-title）へ Teleport。長い見出しは短縮
+         （MAPPER — 列割当 → 列割当。ナビの MAPPER と対応）。?／⋯ は #page-actions へ。
+         本体はイベント選択＋列割当フォーム。⋯ メニューは項目タップ・外側クリックで
+         自動クローズ（旧「閉じる」ボタンは廃止）。 -->
+    <ClientOnly><Teleport to="#page-title">
+      <h1 class="truncate text-sm font-semibold text-highlighted">列割当</h1>
+    </Teleport></ClientOnly>
+    <ClientOnly><Teleport to="#page-actions">
+      <div class="flex shrink-0 gap-1">
+        <!-- 2027-01-01: 固定幅 w-52 撤廃（itemLabel は truncate のため長いラベルが
+             切り捨てられていた）。Nuxt UI 標準の自動伸張に戻す。 -->
+        <UDropdownMenu v-model:open="menuOpen" :items="menuItems">
+          <UButton variant="ghost" color="neutral" size="xs" :aria-expanded="menuOpen" title="補助操作（名簿シート）">⋯</UButton>
+        </UDropdownMenu>
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :aria-expanded="helpOpen"
+          title="使い方の説明"
+          @click="helpOpen = true"
+        >?</UButton>
+      </div>
+    </Teleport></ClientOnly>
     <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・enroll と同じ流儀）。
          ? は恒常トリガー・⋯（操作系）と役割が異なるため統合しない。 -->
     <UModal v-model:open="helpOpen">

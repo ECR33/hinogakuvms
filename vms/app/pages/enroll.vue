@@ -523,45 +523,47 @@ onMounted(async () => {
          イベント未確定時はフォールバックカード（選択モーダルの reopen 手段）のみ。
          2026-12-31: Nuxt UI ネイティブ化（UBadge/UButton/UDropdownMenu・セマンティックカラー） -->
     <template v-if="selectedEvent">
-      <div class="mb-3 flex items-start justify-between gap-x-3">
-        <div class="min-w-0">
-          <h1 class="text-xl font-semibold leading-tight text-highlighted">
-            {{ eventTitle(selectedEvent) || selectedEvent }}
-          </h1>
-          <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            <UBadge color="primary" variant="solid" size="xs">
-              窓口 {{ windowNo || '—' }}
-            </UBadge>
-            <span>{{ selectedEvent }}</span>
-          </p>
-        </div>
-        <!-- 2027-01-01: ⋯／? をアプリバー（レイアウトの #page-actions）へ Teleport。
-             タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
-        <ClientOnly><Teleport to="#page-actions">
-          <div class="flex shrink-0 gap-1">
-            <!-- ⋯ メニュー（設定類・2027-01-01 刷新）: 窓口を設定／イベントを変更／名簿シート。
-                 窓口は端末設定・イベントは受付対象のため、別項目・別モーダルで操作する。
-                 固定幅は撤廃済み（Nuxt UI 標準＝min-w-32＋自動伸張）。 -->
-            <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
-              <UButton
-                variant="ghost"
-                color="neutral"
-                size="xs"
-                :aria-expanded="consoleMenuOpen"
-                title="受付の設定（窓口・イベント・名簿シート）"
-              >⋯</UButton>
-            </UDropdownMenu>
+      <!-- 2027-01-01: h1（イベント名）をアプリバー（#page-title）へ Teleport。長いイベント名は
+           truncate（title 属性で全文）。窓口・イベントコードの補足行はページ内に残す。
+           ⋯／? は #page-actions へ。 -->
+      <ClientOnly><Teleport to="#page-title">
+        <h1
+          class="truncate text-sm font-semibold text-highlighted"
+          :title="eventTitle(selectedEvent) || selectedEvent"
+        >
+          {{ eventTitle(selectedEvent) || selectedEvent }}
+        </h1>
+      </Teleport></ClientOnly>
+      <ClientOnly><Teleport to="#page-actions">
+        <div class="flex shrink-0 gap-1">
+          <!-- ⋯ メニュー（設定類・2027-01-01 刷新）: 窓口を設定／イベントを変更／名簿シート。
+               窓口は端末設定・イベントは受付対象のため、別項目・別モーダルで操作する。
+               固定幅は撤廃済み（Nuxt UI 標準＝min-w-32＋自動伸張）。 -->
+          <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
             <UButton
               variant="ghost"
               color="neutral"
               size="xs"
-              :aria-expanded="helpOpen"
-              title="使い方の説明"
-              @click="helpOpen = true"
-            >?</UButton>
-          </div>
-        </Teleport></ClientOnly>
-      </div>
+              :aria-expanded="consoleMenuOpen"
+              title="受付の設定（窓口・イベント・名簿シート）"
+            >⋯</UButton>
+          </UDropdownMenu>
+          <UButton
+            variant="ghost"
+            color="neutral"
+            size="xs"
+            :aria-expanded="helpOpen"
+            title="使い方の説明"
+            @click="helpOpen = true"
+          >?</UButton>
+        </div>
+      </Teleport></ClientOnly>
+      <p class="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <UBadge color="primary" variant="solid" size="xs">
+          窓口 {{ windowNo || '—' }}
+        </UBadge>
+        <span>{{ selectedEvent }}</span>
+      </p>
 
       <!-- ヘルプ（2027-01-01: インラインパネル → UModal）。? は恒常トリガー・⋯（操作系）と
            役割が異なるため統合しない（designer/index は ⋯ を持たず ? のみ＝恒常）。
@@ -589,7 +591,10 @@ onMounted(async () => {
         </template>
       </UModal>
     </template>
-    <h1 v-else class="mb-1 text-xl font-semibold">受付 — 受付を開始</h1>
+    <!-- 未確定時もタイトルはアプリバーへ（受付）。詳細は下のフォールバックカードに。 -->
+    <ClientOnly v-else><Teleport to="#page-title">
+      <h1 class="truncate text-sm font-semibold text-highlighted">受付</h1>
+    </Teleport></ClientOnly>
 
     <!-- イベント未確定のフォールバック（2027-01-01: 旧インライン選択画面は廃止）。
          選択モーダルを閉じてもイベントがない間は、ここから選び直せる。

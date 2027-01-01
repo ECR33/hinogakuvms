@@ -61,23 +61,23 @@ watch(loggedIn, (v) => {
 
 <template>
   <div class="mx-auto max-w-2xl pt-10">
-    <!-- タイトル行（2026-12-30・コンテンツ集中）: 説明文は ?（ヘルプ）パネルへ退避。
-         2026-12-31: Nuxt UI ネイティブ化（UButton/UCard/UBadge・セマンティックカラー） -->
-    <div class="mb-4 flex items-start justify-between gap-x-3">
-      <h1 class="text-xl font-semibold text-highlighted">Hinogaku VMS — 受付管理（役員）</h1>
-      <!-- 2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ移動。
-           タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
-      <ClientOnly><Teleport to="#page-actions">
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          :aria-expanded="helpOpen"
-          title="使い方の説明"
-          @click="helpOpen = true"
-        >?</UButton>
-      </Teleport></ClientOnly>
-    </div>
+    <!-- 2027-01-01: h1 をアプリバー（#page-title）へ Teleport。ブランド名（Hinogaku VMS）は
+         ヘッダー左に常時表示のため、ページタイトルは「受付管理」に短縮（幅節約）。 -->
+    <ClientOnly><Teleport to="#page-title">
+      <h1 class="truncate text-sm font-semibold text-highlighted">受付管理（役員）</h1>
+    </Teleport></ClientOnly>
+    <!-- 2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
+         タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
+    <ClientOnly><Teleport to="#page-actions">
+      <UButton
+        variant="ghost"
+        color="neutral"
+        size="xs"
+        :aria-expanded="helpOpen"
+        title="使い方の説明"
+        @click="helpOpen = true"
+      >?</UButton>
+    </Teleport></ClientOnly>
     <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・他ページと同じ流儀）。
          ? は恒常トリガー（index は ⋯ を持たない）・⋯ と役割が異なるため統合しない。 -->
     <UModal v-model:open="helpOpen">

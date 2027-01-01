@@ -992,8 +992,12 @@ onUnmounted(() => {
   <div class="designerWrap">
     <!-- header: id/name＋保存＋テスト印刷
          2026-12-31: Nuxt UI ネイティブ化（UFormField/UInput・UButton の loading・セマンティックカラー） -->
+    <!-- 2027-01-01: タイトルをアプリバー（#page-title）へ Teleport（DESIGNER — 券面デザイン →
+         券面デザイン）。ヘッダー行は id/name＋保存＋テスト印刷などの主操作のみ残す。 -->
+    <ClientOnly><Teleport to="#page-title">
+      <h1 class="truncate text-sm font-semibold text-highlighted">券面デザイン</h1>
+    </Teleport></ClientOnly>
     <div class="hdr">
-      <span class="hdrTitle">DESIGNER — 券面デザイン</span>
       <UFormField label="id（英数・-・_）">
         <UInput v-model="designId" placeholder="default" class="w-[150px]" />
       </UFormField>
@@ -1261,7 +1265,6 @@ onUnmounted(() => {
    2026-12-31: bg-white→bg-elevated・border-gray→border-default 相当。
    .hdrField/.hdrLabel/.hdrInput は UFormField/UInput 化により不要となり削除 */
 .hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
-.hdrTitle { font-size: 18px; font-weight: 700; margin-right: 4px; }
 .hdrNote { margin-left: auto; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
 .barLabel { font-size: 12px; font-weight: 600; margin: 0; }
