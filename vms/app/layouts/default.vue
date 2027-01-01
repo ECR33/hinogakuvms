@@ -51,25 +51,21 @@ watch(
 
         <!-- 2027-01-01: ページタイトル／アクション領域。各ページの h1 と ⋯／? を
              Teleport でここへ寄せる（タイトル行の縦スペース節約）。
-             PC は配置順を ナビ（画面遷移）→ ページ操作（⋯／?）→ アカウント に並べる
-             （画面遷移は全ページ共通・ページ操作はその画面固有のため右端にまとめる）。
+             PC は タイトルは左（ブランド直後）、ナビ（画面遷移）→ ページ操作（⋯／?）→
+             アカウント を右端にまとめる（mr-auto でタイトルを左寄せ）。
              空の容器は幅 0 でレイアウトに影響なし。 -->
-        <div class="flex min-w-0 flex-1 items-center gap-x-3 justify-end sm:justify-start">
-          <div id="page-title" class="flex min-w-0 items-center"></div>
-          <!-- デスクトップ（sm 以上）: 横並びナビ -->
+        <div class="flex min-w-0 flex-1 items-center gap-x-3 justify-end">
+          <div id="page-title" class="mr-auto flex min-w-0 items-center"></div>
+          <!-- デスクトップ（sm 以上）: 横並びナビ。グループ分けは文字ラベルではなく
+               「|」区切りで軽く表現（準備＝作成・割当・デザイン ／ 当日＝受付）。 -->
           <nav v-if="user" class="hidden items-center gap-x-2 sm:flex">
             <UButton to="/" variant="ghost" color="neutral" size="sm">ホーム</UButton>
-            <!-- 「準備／当日」でグループ化: 準備＝作成・割当・デザイン ／ 当日＝受付 -->
-            <span class="text-[10px] font-medium text-toned">準備</span>
-            <span class="flex items-center gap-x-2">
-              <UButton to="/catalog" variant="ghost" color="neutral" size="sm">catalog</UButton>
-              <UButton to="/mapper" variant="ghost" color="neutral" size="sm">MAPPER</UButton>
-              <UButton to="/designer" variant="ghost" color="neutral" size="sm">券面デザイナー</UButton>
-            </span>
-            <span class="text-[10px] font-medium text-toned">当日</span>
-            <span class="flex items-center gap-x-2">
-              <UButton to="/enroll" variant="ghost" color="neutral" size="sm">受付</UButton>
-            </span>
+            <span class="text-toned" aria-hidden="true">|</span>
+            <UButton to="/catalog" variant="ghost" color="neutral" size="sm">catalog</UButton>
+            <UButton to="/mapper" variant="ghost" color="neutral" size="sm">MAPPER</UButton>
+            <UButton to="/designer" variant="ghost" color="neutral" size="sm">券面デザイナー</UButton>
+            <span class="text-toned" aria-hidden="true">|</span>
+            <UButton to="/enroll" variant="ghost" color="neutral" size="sm">受付</UButton>
           </nav>
           <div id="page-actions" class="flex shrink-0 items-center gap-1"></div>
           <!-- 2027-01-01: メール＋ログアウトをアカウントドロップダウンへ統合 -->
