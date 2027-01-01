@@ -190,10 +190,9 @@ onMounted(loadCatalog)
           <template #header>
             <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
           </template>
-          <p class="text-sm text-muted">
-            イベント（catalog 行）の追加・更新。spreadsheet_id は
-            <strong>名簿フラットシートを Google 側で作成し SA グループに編集者共有済み</strong>であることが前提です
-            （Sheets API では新規 Spreadsheet を自動作成できません）。
+          <p class="text-sm font-semibold text-highlighted">イベント（catalog 行）の追加・更新</p>
+          <p class="mt-2 text-sm text-muted">
+            spreadsheet_id は Google 側で作成済みのSpreadsheet(名簿シート)を設定してください。このシステムのGoogleサービスアカウントにて編集できるように設定しておいてください。
           </p>
           <template #footer>
             <div class="flex justify-end">
