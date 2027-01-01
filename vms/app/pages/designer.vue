@@ -1019,7 +1019,10 @@ onUnmounted(() => {
           <template #header>
             <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
           </template>
-          <p class="text-sm text-muted">designs タブ保管・印刷時に print_job へ同梱</p>
+          <p class="text-sm font-semibold text-highlighted">券面デザインの作成・編集</p>
+          <p class="mt-2 text-sm text-muted">
+            テキスト（ボックス）や線・矩形をドラッグで配置して券面を作成します。グリッド吸着で位置をそろえられます。「テスト印刷」で実際の印刷物を確認し、「保存」でデザイン一覧（designs タブ）に保管します。受付で使うデザインは MAPPER のイベント設定（各名簿の「設定」タブ）で選びます。
+          </p>
           <template #footer>
             <div class="flex justify-end">
               <UButton @click="helpOpen = false">閉じる</UButton>
