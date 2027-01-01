@@ -53,7 +53,7 @@ watch(windowNo, () => saveWindow())
 
 // イベント選択の永続化（2026-12-30・受付開始フロー刷新）: 端末単位（localStorage）に
 // 前回開始したイベントを remembered。再表示時は「イベント選択済みの状態」で受付画面を開く。
-// 「イベントを変更」で選択画面（準備画面）へ戻せる。
+// 変更は ⋯ → イベントを変更（2027-01-01: 選択モーダル。確定まで受付中のイベントは不変）。
 const EVENT_STORAGE_KEY = 'vms-event'
 function loadSavedEvent(): string {
   try {
@@ -70,29 +70,28 @@ function saveEvent(code: string) {
   }
 }
 
-// 選択画面でイベントをタップ → 受付開始（窓口は「始める前に一度だけ設定する」
-// 位置づけのため、未設定なら開始をブロックして促す・2026-12-30）。
+// 選択モーダルでイベントをタップ → 受付開始（窓口は「始める前に一度だけ設定する」
+// 位置づけのため、未設定なら開始をブロックして窓口設定モーダルを重ねて開く・2027-01-01。
+// 窓口はイベントに紐づかない端末設定のため、設定後はこのモーダルで選び直せる）。
 function onEventPick(code: string) {
   if (!windowNo.value.trim()) {
     toast.add({ title: '先に窓口を設定してください（一度で十分・端末に保存されます）', color: 'error', duration: 7000 })
+    windowSettingsOpen.value = true
     return
   }
   selectedEvent.value = code
   saveEvent(code)
+  eventPickerOpen.value = false
 }
 
-// 「イベントを変更」: 保存済みイベントを消して選択画面へ戻る（受付中の状態は破棄されない
-// → 新しいイベントを選ぶと watch がフォーム・チップ・バッジを自動でロードし直す）。
-function changeEvent() {
-  try {
-    localStorage.removeItem(EVENT_STORAGE_KEY)
-  } catch {
-    /* 無視 */
-  }
-  selectedEvent.value = ''
+// 「イベントを変更」（2027-01-01: 画面置き換え → モーダル）。
+// 選んで確定するまで受付中のイベントはそのまま。キャンセルなら何もしない。
+// 新しいイベントを選ぶと watch(selectedEvent) がフォーム・チップ・バッジを自動でロードし直す。
+function openEventPicker() {
+  eventPickerOpen.value = true
 }
 
-// 選択中イベントの表示名（code — title）。選択画面のボタン・コンソール見出しで共用。
+// 選択中イベントの表示名（code — title）。イベント選択モーダルのボタン・コンソール見出しで共用。
 function eventTitle(code: string): string {
   return catalogEntries.value.find((e) => e.eventCode === code)?.title ?? ''
 }
@@ -183,15 +182,21 @@ async function submit() {
 // 画面冒頭の説明は「ヘルプ」選択時のみ表示（普段は目につかない）。
 const consoleMenuOpen = ref(false)
 const helpOpen = ref(false)
+// 2027-01-01: イベント選択・窓口設定をモーダル化。「受付中」のコンソール領域とは別に、
+// 選択はオーバーレイ（UModal）で行う（キャンセルすれば直前のイベントはそのまま）。
+const eventPickerOpen = ref(false)
+const windowSettingsOpen = ref(false)
 
-// ⋯ メニューの項目（2026-12-31: UDropdownMenu 化に伴い追加・振る舞いは従来どおり:
-// 項目タップで閉じ、外部リンクはライブラリの自動 ↗ アイコンが付く）
+// ⋯ メニューの項目（2027-01-01: 窓口設定を独立項目へ）。
+// 窓口はイベントに紐づかない端末設定（localStorage）のため「イベントを変更」とは別に
+// 受付中いつでも変更できる。項目タップで自動クローズするため旧「閉じる」項目は不要
+// （catalog と同じ流儀）。
 const consoleMenuItems = computed(() => [
-  { label: 'イベントを変更（受付をやり直す）', onSelect: () => changeEvent() },
+  { label: '窓口を設定', onSelect: () => { windowSettingsOpen.value = true } },
+  { label: 'イベントを変更', onSelect: () => { eventPickerOpen.value = true } },
   ...(targetSheetId.value
     ? [{ label: '対象名簿シートを開く', href: sheetUrl(targetSheetId.value), target: '_blank', rel: 'noopener' }]
     : []),
-  { label: '閉じる' },
 ])
 
 // ===== 「探して印刷」タブ（2026-12-28 受付機能） =====
@@ -487,7 +492,7 @@ const route = useRoute()
 // 受付開始の優先順位（2026-12-30 フロー刷新）:
 //  1) ?event=<code>（事前選択・有効ならそのまま開始）
 //  2) 端末に保存済みの前回イベント（catalog に存在すれば自動復元＝イベント選択済みのまま開く）
-//  3) どちらもない → 「どのイベントの受付を始めるか」選択画面を表示（窓口設定もここで行う）
+//  3) どちらもない → イベント選択モーダルを自動で開く（2027-01-01: インライン画面 → モーダル）
 // watch(selectedEvent) が発火し、フォーム・カテゴリチップ・印刷済みバッジを自動読み込む。
 onMounted(async () => {
   loadWindow() // 端末に保存済みの窓口（counter）を復元（2026-12-29）
@@ -505,6 +510,8 @@ onMounted(async () => {
   if (saved && valid(saved)) {
     selectedEvent.value = saved
   }
+  // イベント未確定なら選択モーダルを即表示（窓口設定は ⋯ → 窓口を設定・初回は選択時に促す）
+  if (!selectedEvent.value) eventPickerOpen.value = true
 })
 </script>
 
@@ -513,7 +520,7 @@ onMounted(async () => {
     <!-- タイトル領域（2026-12-30・受付に集中できる画面へ）:
          受付中はイベント名をタイトル的に表示＋窓口を補足表示。右端は ⋯（設定メニュー）と
          ?（ヘルプ）のみ。普段は「イベントを変更」「名簿シート」「説明」目に表示しない。
-         イベント未確定時は「受付」のみ（下の選択カードが本体）。
+         イベント未確定時はフォールバックカード（選択モーダルの reopen 手段）のみ。
          2026-12-31: Nuxt UI ネイティブ化（UBadge/UButton/UDropdownMenu・セマンティックカラー） -->
     <template v-if="selectedEvent">
       <div class="mb-3 flex items-start justify-between gap-x-3">
@@ -529,25 +536,17 @@ onMounted(async () => {
           </p>
         </div>
         <div class="flex shrink-0 gap-1">
-          <!-- ⋯ メニュー（設定類）: UDropdownMenu（項目タップで閉じる・外部リンクは自動 ↗）。
-               振る舞いは従来どおり（イベント変更は画面ごと切り替わる・名簿シートは別タブ） -->
-          <!-- 2027-01-01: 固定幅 w-52 を撤廃（itemLabel は truncate のため長いラベルが
-               切り捨てられていた）。Nuxt UI 標準＝min-w-32＋コンテンツ自動伸張に戻す。
-               content-bottom は group の外（パディングなし）に描画されるため、項目と
-               同じインセット（px-2.5）と上下余白を自前に与える。 -->
+          <!-- ⋯ メニュー（設定類・2027-01-01 刷新）: 窓口を設定／イベントを変更／名簿シート。
+               窓口は端末設定・イベントは受付対象のため、別項目・別モーダルで操作する。
+               固定幅は撤廃済み（Nuxt UI 標準＝min-w-32＋自動伸張）。 -->
           <UDropdownMenu v-model:open="consoleMenuOpen" :items="consoleMenuItems">
             <UButton
               variant="ghost"
               color="neutral"
               size="xs"
               :aria-expanded="consoleMenuOpen"
-              title="受付の設定（イベント変更・名簿シート）"
+              title="受付の設定（窓口・イベント・名簿シート）"
             >⋯</UButton>
-            <template #content-bottom>
-              <p class="px-2.5 pb-2 pt-1 text-[10px] leading-relaxed text-toned">
-                窓口番号の再設定は「イベントを変更」→ 選択画面で変更できます。
-              </p>
-            </template>
           </UDropdownMenu>
           <UButton
             variant="ghost"
@@ -572,38 +571,16 @@ onMounted(async () => {
     </template>
     <h1 v-else class="mb-1 text-xl font-semibold">受付 — 受付を開始</h1>
 
-    <!-- 受付開始フロー（2026-12-30 刷新）:
-         イベント未確定のときだけ「どのイベントの受付を始めるか」選択画面を出す。
-         窓口（counter）は「始める前に一度だけ設定する」位置づけ（端末保存・以降は非表示）。
-         イベント未設定で開いたとき＝この画面、確定後＝コンソール（上のタイトル領域）。
-         2026-12-31: Nuxt UI ネイティブ化（UCard/UFormField/UInput/UButton・セマンティックカラー） -->
+    <!-- イベント未確定のフォールバック（2027-01-01: 旧インライン選択画面は廃止）。
+         選択モーダルを閉じてもイベントがない間は、ここから選び直せる。
+         窓口番号は端末設定のため常時変更できる（値をボタンラベルに表示）。 -->
     <UCard v-if="!selectedEvent" class="mb-4">
-      <p class="mb-2 text-xs text-muted">
-        <strong>どのイベントの受付を始めるか</strong>選んでください。選ぶと受付コンソールが開きます。
-      </p>
-      <UFormField label="窓口番号（始める前に一度だけ設定・端末に保存されます）">
-        <UInput v-model="windowNo" placeholder="例: 1 / A / 西口" maxlength="10" class="w-28" />
-      </UFormField>
-      <p class="mt-1 text-[10px] text-toned">
-        実名は禁止・短く。設定後は受付中も入力欄は出ず、画面上部に窓口番号が常に表示されます。
-      </p>
-      <div v-if="loadingList" class="mt-3 text-xs text-muted">catalog を読み込み中…</div>
-      <div v-else class="mt-3 flex flex-col gap-2">
-        <UButton
-          v-for="e in catalogEntries"
-          :key="e.eventCode"
-          variant="outline"
-          color="neutral"
-          @click="onEventPick(e.eventCode)"
-        >
-          <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
-          <span class="font-semibold">{{ e.eventCode }}</span
-          >{{ e.title ? ` — ${e.title}` : '' }}
+      <p class="mb-2 text-xs text-muted">受付は開始されていません。</p>
+      <div class="flex flex-wrap gap-2">
+        <UButton size="sm" @click="openEventPicker">イベントを選んで開始</UButton>
+        <UButton size="sm" variant="outline" color="neutral" @click="windowSettingsOpen = true">
+          窓口: {{ windowNo.trim() || '未設定' }}
         </UButton>
-        <p v-if="!catalogEntries.length" class="text-xs text-muted">
-          catalog にイベント行がありません。
-          <UButton size="xs" variant="outline" color="neutral" @click="loadCatalog">再読み込み</UButton>
-        </p>
       </div>
     </UCard>
 
@@ -858,6 +835,75 @@ onMounted(async () => {
         <UButton v-if="selectedEvent" size="xs" variant="outline" color="neutral" @click="loadEvent">再読み込み</UButton>
       </div>
     </UCard>
+
+    <!-- ===== 2027-01-01: イベント選択・窓口設定をモーダル化 =====
+         「受付中」のコンソール領域とは別にオーバーレイで操作する（利用者が受付画面と
+         認識するエリアを汚さない）。初回（保存イベントなし）は onMounted で自動表示。 -->
+
+    <!-- イベント選択（どのイベントの受付を始めるか）: 確定まで受付中のイベントは不変。
+         窓口未設定のときイベントを選ぶと、このモーダ上に窓口設定モーダルを重ねて開く。 -->
+    <UModal v-model:open="eventPickerOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">どのイベントの受付を始めるか</h3>
+          </template>
+          <p class="mb-2 text-xs text-muted">
+            選ぶと受付コンソールが開きます。
+            <span v-if="!windowNo.trim()" class="text-error">
+              窓口番号が未設定です。イベントを選ぶと設定を促します。
+            </span>
+          </p>
+          <div v-if="loadingList" class="text-xs text-muted">catalog を読み込み中…</div>
+          <div v-else class="flex flex-col gap-2">
+            <UButton
+              v-for="e in catalogEntries"
+              :key="e.eventCode"
+              variant="outline"
+              color="neutral"
+              class="justify-start"
+              @click="onEventPick(e.eventCode)"
+            >
+              <!-- 人が何向けイベントか分かるよう title を併記（code は照合用に残す） -->
+              <span class="font-semibold">{{ e.eventCode }}</span
+              >{{ e.title ? ` — ${e.title}` : '' }}
+            </UButton>
+            <p v-if="!catalogEntries.length" class="text-xs text-muted">
+              catalog にイベント行がありません。
+              <UButton size="xs" variant="outline" color="neutral" @click="loadCatalog">再読み込み</UButton>
+            </p>
+          </div>
+          <template #footer>
+            <div class="flex justify-end">
+              <UButton variant="outline" color="neutral" @click="eventPickerOpen = false">キャンセル</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
+
+    <!-- 窓口設定（端末設定・イベントに紐づかない）: ⋯ → 窓口を設定・初回のイベント選択時・
+         フォールバックカードのどこからでも開ける。入力は既存 watch(windowNo) で自動保存。 -->
+    <UModal v-model:open="windowSettingsOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">窓口を設定</h3>
+          </template>
+          <UFormField
+            label="窓口番号"
+            description="実名は禁止・短く。端末単位で保存され、次回以降は再入力不要。受付中も入力欄は出ず、画面上部に窓口番号が常に表示されます。"
+          >
+            <UInput v-model="windowNo" placeholder="例: 1 / A / 西口" maxlength="10" class="w-28" autofocus />
+          </UFormField>
+          <template #footer>
+            <div class="flex justify-end">
+              <UButton @click="windowSettingsOpen = false">OK</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
 
   </div>
 </template>
