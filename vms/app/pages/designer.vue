@@ -106,8 +106,9 @@ const designs = ref<TicketDesign[]>([])
 const selectedDesignId = ref("")
 const designId = ref("")
 const designName = ref("")
-// 2027-01-02: 新規作成モード（true=属性を入力欄で促す／false=既存選択で属性は表示中心）
-const isNewDesign = ref(false)
+// 2027-01-02: デザイン操作の段階開示（ユーザー方針）。
+// view=選択のみ（属性は読み取り表示）／ edit=編集（name 入力・削除）／ new=新規作成（id/name 入力）
+const designMode = ref<"view" | "edit" | "new">("view")
 const labelWidth = ref<number | string>(62)
 const continuous = ref(true)
 const autoCut = ref(true)
@@ -893,16 +894,27 @@ function selectDesign(id: string) {
   const hit = designs.value.find((d) => d.id === id)
   if (hit) loadDesignIntoEditor(hit)
   else loadDesignIntoEditor({ id, name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
-  // 2027-01-02: 一覧から既存を選んだら属性は「表示」モード（id は変更不可・削除可）。
-  isNewDesign.value = !hit
+  // 2027-01-02: 一覧から選んだら常に view（選択のみ・属性は読み取り表示）。
+  designMode.value = "view"
 }
 function onDesignChange() {
   selectDesign(selectedDesignId.value)
 }
+// 2027-01-02: 段階開示の入口。編集＝name 入力欄と削除を出す／新規作成＝id/name 入力欄を出す。
+// どちらも取り消しで view に戻る（編集内容はその場で再読込し破棄）。
+function enterEdit() {
+  if (designMode.value === "edit") { cancelEdit(); return }
+  designMode.value = "edit"
+}
 function newDesign() {
-  // 2027-01-02: 新規は「作成」モード = 属性を入力欄として表示（id/name 入力を促す）。
-  isNewDesign.value = true
+  designMode.value = "new"
   loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
+}
+function cancelEdit() {
+  designMode.value = "view"
+  // 編集中の name 変更や作成途中の空枠を捨て、選択中のデザイン（あれば）を再読込する。
+  if (selectedDesignId.value) selectDesign(selectedDesignId.value)
+  else loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
 }
 async function save() {
   // 2027-01-02: 作成モードで id 未入力なら送信前に促す（API エラートーストより直接的）。
@@ -1008,32 +1020,39 @@ onUnmounted(() => {
     <ClientOnly><Teleport to="#page-title">
       <h1 class="truncate text-sm font-semibold text-highlighted">券面デザイン</h1>
     </Teleport></ClientOnly>
-    <!-- 2027-01-02: 選択/作成で属性の出し分け（ユーザー方針）。
-         ・選択モード: デザイン選択に集中。id は表示のみ（既存 id は変更不可＝事故防止）、
-           name のみ表示名として編集可。
-         ・作成モード（新規）: id/name とも入力欄を出して入力を促す。id 未入力では保存しない。
-         削除は既存選択時のみ（作成途中のデザインに削除は無い）。 -->
+    <!-- 2027-01-02: 段階開示（ユーザー方針）。view モードは「選択」に集中 —
+         デザイン一覧セレクトと 編集／新規作成 ボタン、属性（id・name）は読み取り表示のみ。
+         ・編集: name 入力欄と削除を出す（既存 id は変更しない＝事故防止）。再タップで戻る。
+         ・新規作成: id/name を入力欄にして空枠を作る。保存で一覧に入り view へ戻る。
+         ・取り消し（cancelEdit）で編集内容は破棄し、選択中のデザインを再読込。
+         保存・テスト印刷はどのモードでも使える（キャンバス編集の保存は view のままでも可）。 -->
     <div class="hdr">
       <UFormField label="デザイン">
         <div class="flex items-center gap-2">
           <USelect v-model="selectedDesignId" :items="designItems" class="w-44" @update:modelValue="onDesignChange" />
-          <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
+          <UButton variant="outline" color="neutral" :disabled="!designId" :aria-pressed="designMode === 'edit'" @click="enterEdit">編集</UButton>
+          <UButton variant="outline" color="neutral" @click="newDesign">新規作成</UButton>
         </div>
       </UFormField>
-      <UFormField v-if="isNewDesign" label="id（英数・-・_）">
+      <UFormField v-if="designMode === 'new'" label="id（英数・-・_）">
         <UInput v-model="designId" placeholder="新しい id を入力" class="w-[150px]" />
       </UFormField>
       <UFormField v-else label="id">
         <div class="flex h-9 items-center text-sm font-semibold text-highlighted">{{ designId || "—" }}</div>
       </UFormField>
-      <UFormField label="name（表示名）">
+      <UFormField v-if="designMode === 'new' || designMode === 'edit'" label="name（表示名）">
         <UInput v-model="designName" placeholder="デフォルト券面" class="w-[150px]" />
       </UFormField>
+      <UFormField v-else label="name">
+        <div class="flex h-9 items-center text-sm">{{ designName || "—" }}</div>
+      </UFormField>
       <!-- spinner span は UButton の :loading（内蔵スピナー・disabled も同時に担保）へ
-           ラベルの 処理中…／通常 の条件分岐は従来どおり残す。削除は danger 規約の error outline -->
-      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : isNewDesign ? "作成" : "保存" }}</UButton>
+           ラベルの 処理中…／通常 の条件分岐は従来どおり残す。削除は danger 規約の error outline。
+           削除は編集モードのみ（目に触れさせない方針）。 -->
+      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : designMode === 'new' ? "作成" : "保存" }}</UButton>
       <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
-      <UButton v-if="!isNewDesign" color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
+      <UButton v-if="designMode === 'edit'" color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
+      <UButton v-else-if="designMode === 'new'" variant="ghost" color="neutral" @click="cancelEdit">取り消し</UButton>
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
            2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
            保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
