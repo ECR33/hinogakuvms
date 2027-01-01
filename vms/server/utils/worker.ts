@@ -1,10 +1,10 @@
-// 心臓部 Worker（hub/）への呼び出し。役員認可（requireOfficer）は呼ぶ前に完了済み。
+// 心臓部 Worker（hub/）への呼び出し。会員認可（requireMember）は呼ぶ前に完了済み。
 // HUB_TOKEN は __env__（Worker の secret）→ process.env（Node dev）の順で読む
 // （hinogakuforms server/utils/sheetsClient.ts の envCandidates と同じ方式）。
 //
 // 注（2026-12-28 UI 統一）: 旧 proxyHub（呼び出し側 Authorization 透過・designer 同一
 // オリジン埋込専用）と hubQuery は、designer が vms ネイティブページ化し全ルートが
-// requireOfficer＋callHub（server token）流儀に統一されたため削除した。h3 v1.x では
+// requireMember＋callHub（server token）流儀に統一されたため削除した。h3 v1.x では
 // event.url が deprecated/undefined（workerd で ERR_INVALID_URL）なので、各ルートは
 // getQuery() を直接使うこと（2026-12-27 の教訓）。
 function getEnv(name: string): string | undefined {

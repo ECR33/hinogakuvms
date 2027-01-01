@@ -5,7 +5,7 @@
 //   バッジ付きで、結果はタップして印刷（checkin）。スマホ入力が遅い事情に合わせ、
 //   「打つ」より「タップで選ぶ」を優先し、カテゴリチップで選択肢を絞る（多すぎ対策）。
 // - 「新規登録」: 既存 ENROLL フロー（動的管理フォーム → hub 自動採番 → 名簿行追加 → 印刷キュー）。
-// 認証（役員）と membership は middleware が担保。状態メッセージは共有トースト。
+// 認証（テナント会員）と membership は middleware が担保。状態メッセージは共有トースト。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }
 interface Mapping { numberColumn?: string; sheetName?: string }

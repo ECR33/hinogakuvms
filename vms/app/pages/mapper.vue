@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // MAPPER: catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てる。
 // 保存先は各名簿の「設定」タブ（/api/mapping → hub /api/mapping へプロキシ）。
-// 認証（役員）と membership は middleware が担保。
+// 認証（テナント会員）と membership は middleware が担保。
 // 状態メッセージは共有トースト（2026-12-28 UI 統一・インライン表示はレイアウトを押し永続だった）。
 interface CatalogEntry { eventCode: string; title: string; spreadsheetId: string }
 interface SheetHeaders { sheet: string; headers: string[] }

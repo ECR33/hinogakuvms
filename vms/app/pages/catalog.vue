@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // catalog メンテ: 一覧＋行の追加/更新（event_code の upsert）＋行の削除。
-// 認証（役員）と membership は middleware が担保（このページに到達＝hinogaku 会員）。
+// 認証（テナント会員）と membership は middleware が担保（このページに到達＝会員）。
 // データは /api/catalog（hub /api/ledger/catalog へプロキシ）経由。
 // 状態メッセージは共有トースト（2026-12-28 UI 統一・インライン表示はレイアウトを押し永続だった）。
 interface CatalogEntry {

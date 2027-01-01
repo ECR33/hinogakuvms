@@ -1,9 +1,9 @@
 // 名簿ヘッダー読取（hub /api/ledger/headers へプロキシ）。?event=<code> または ?spreadsheetId=
-import { requireOfficer } from '../utils/auth'
+import { requireMember } from '../utils/auth'
 import { callHub } from '../utils/worker'
 
 export default defineEventHandler(async (event) => {
-  await requireOfficer(event)
+  await requireMember(event)
   const q = getQuery(event)
   const qs = new URLSearchParams()
   if (q.event) qs.set('event', String(q.event))

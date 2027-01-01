@@ -1,10 +1,10 @@
 // 名簿の部分一致検索（hub /api/event/:eventId/search へプロキシ）。?event=<code>&q=<query>&f=<チップ値,カンマ区切り>
 // 受付画面「探して印刷」タブ用（typeahead・氏名/所属サーチ＋チップ絞り込み）。最大20件・表示列またぎ。
-import { requireOfficer } from '../utils/auth'
+import { requireMember } from '../utils/auth'
 import { callHub } from '../utils/worker'
 
 export default defineEventHandler(async (event) => {
-  await requireOfficer(event)
+  await requireMember(event)
   const q = getQuery(event)
   const eventId = String(q.event ?? '').trim()
   if (!eventId) throw createError({ statusCode: 400, statusMessage: 'event は必須です' })

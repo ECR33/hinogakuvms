@@ -63,7 +63,7 @@ watch(loggedIn, (v) => {
     <!-- 2027-01-01: h1 をアプリバー（#page-title）へ Teleport。ブランド名（Hinogaku VMS）は
          ヘッダー左に常時表示のため、ページタイトルは「受付管理」に短縮（幅節約）。 -->
     <ClientOnly><Teleport to="#page-title">
-      <h1 class="truncate text-sm font-semibold text-highlighted">受付管理（役員）</h1>
+      <h1 class="truncate text-sm font-semibold text-highlighted">受付管理</h1>
     </Teleport></ClientOnly>
     <!-- 2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
          タイトル行の補助アイコンはグローバルナビと同じ高さに集める方針。 -->
@@ -96,7 +96,7 @@ watch(loggedIn, (v) => {
             3. <strong>デザイナー</strong>で券面デザインを作成し、MAPPER の設定で選ぶ<br />
             4. 当日は<strong>受付</strong>で参加者を探して印刷する
           </p>
-          <p class="mt-2 text-sm text-muted">利用には hinogaku テナントの役員としてログインしている必要があります。</p>
+          <p class="mt-2 text-sm text-muted">利用にはテナント会員としてログインしている必要があります。</p>
           <template #footer>
             <div class="flex justify-end">
               <UButton @click="helpOpen = false">閉じる</UButton>
@@ -107,7 +107,7 @@ watch(loggedIn, (v) => {
     </UModal>
 
     <UCard v-if="!loggedIn">
-      <p class="mb-3 text-sm text-highlighted">役員としてログインしてください</p>
+      <p class="mb-3 text-sm text-highlighted">テナント会員としてログインしてください</p>
       <UButton :loading="busy" @click="login">{{ busy ? 'ログイン処理中…' : 'Google でログイン' }}</UButton>
     </UCard>
 
