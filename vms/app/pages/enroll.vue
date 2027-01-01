@@ -568,9 +568,10 @@ onMounted(async () => {
             <template #header>
               <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
             </template>
+            <!-- 2027-01-01: 指定の 3 行構成へ（改行のみ変更・探して印刷／新規登録のボールドは維持） -->
             <p class="text-sm text-muted">
-              参加者を特定して券面を印刷します。<strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方を
-              ひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。
+              参加者を特定して券面を印刷します。<br />
+              <strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方をひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。<br />
               <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
             </p>
             <template #footer>
