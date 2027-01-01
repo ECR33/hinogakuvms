@@ -1327,6 +1327,12 @@ onUnmounted(() => {
 .tgraphic.sel { outline: 1px dashed #2563eb; }
 .tgraphic:active { cursor: grabbing; }
 .ghandle { position: absolute; display: block; right: -7px; bottom: -7px; width: 12px; height: 12px; background: #2563eb; border: 1px solid #fff; border-radius: 50%; cursor: nwse-resize; z-index: 5; }
+/* タッチ端末（hover: none）ではハンドルを拡大（2027-01-01: スマホでサイズ変更不可の対策）。
+   12px は指では掴めず、命中が graphic 本体（＝移動ドラッグ）に流れていた。
+   選択中のみ表示（v-if）なので、先に 1 タップで選択してからハンドルを掴む運用。 */
+@media (hover: none) {
+  .ghandle { width: 30px; height: 30px; right: -15px; bottom: -15px; }
+}
 /* 選択ハイライトは半透明に（重なり時に下のテキストが透けて見える） */
 .tbox.sel { border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.15); }
 .tbox:active { cursor: grabbing; }
