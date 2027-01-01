@@ -997,17 +997,27 @@ onUnmounted(() => {
     <ClientOnly><Teleport to="#page-title">
       <h1 class="truncate text-sm font-semibold text-highlighted">券面デザイン</h1>
     </Teleport></ClientOnly>
+    <!-- 2027-01-01: ヘッダー行とデザインバーを 1 枚に統合（縦スペース節約）。
+         左から順に 選択系（デザイン一覧・新規／id・name）→ 実行文（保存・テスト印刷・削除）。
+         USelect の選択で id/name が自動流入、id 入力は新規作成時のみ触る（従来動作そのまま）。 -->
     <div class="hdr">
-      <UFormField label="id（英数・-・_）">
+      <UFormField label="デザイン">
+        <div class="flex items-center gap-2">
+          <USelect v-model="selectedDesignId" :items="designItems" class="w-44" @update:modelValue="onDesignChange" />
+          <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
+        </div>
+      </UFormField>
+      <UFormField label="id（新規のみ・英数・-・_）">
         <UInput v-model="designId" placeholder="default" class="w-[150px]" />
       </UFormField>
       <UFormField label="name（表示名）">
         <UInput v-model="designName" placeholder="デフォルト券面" class="w-[150px]" />
       </UFormField>
       <!-- spinner span は UButton の :loading（内蔵スピナー・disabled も同時に担保）へ
-           ラベルの 処理中…／通常 の条件分岐は従来どおり残す -->
+           ラベルの 処理中…／通常 の条件分岐は従来どおり残す。削除は danger 規約の error outline -->
       <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : "保存" }}</UButton>
       <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
+      <UButton color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
            2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
            保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
@@ -1042,16 +1052,6 @@ onUnmounted(() => {
         </UCard>
       </template>
     </UModal>
-
-    <!-- デザインバー: 選択・新規・削除
-         2026-12-31: USelect 化（v-model の反映は @update:modelValue より先＝onDesignChange は
-         更新後の selectedDesignId を読む・従来動作と同一）。削除は danger 規約の error outline へ -->
-    <div class="bar">
-      <span class="barLabel">デザイン</span>
-      <USelect v-model="selectedDesignId" :items="designItems" class="w-50" @update:modelValue="onDesignChange" />
-      <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
-      <UButton color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
-    </div>
 
     <div class="layout">
       <!-- 左: キャンバス（券面プレビュー＋ドラッグ配置）
@@ -1261,13 +1261,12 @@ onUnmounted(() => {
    （--ui-*）へ。券面 artwork（.ticket 等）は hub ミラーのため据え置き。 */
 .designerWrap { padding: 20px 0; max-width: 1240px; margin: 0 auto; }
 
-/* header / デザインバー（hub の .header/.bar ミラー）
+/* header（2027-01-01: デザインバーと統合し 1 枚化。flex-end でボタンを欄の下端に揃える）
    2026-12-31: bg-white→bg-elevated・border-gray→border-default 相当。
-   .hdrField/.hdrLabel/.hdrInput は UFormField/UInput 化により不要となり削除 */
-.hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
+   .hdrField/.hdrLabel/.hdrInput は UFormField/UInput 化により不要となり削除。
+   .bar/.barLabel（旧デザインバー）も統合により削除 */
+.hdr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
 .hdrNote { margin-left: auto; }
-.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 16px; margin-bottom: 12px; }
-.barLabel { font-size: 12px; font-weight: 600; margin: 0; }
 
 /* 2カラム（狭い画面では縦積み・hub の @media 980px ミラー） */
 .layout { display: flex; align-items: stretch; gap: 16px; }
