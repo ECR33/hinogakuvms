@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 共通レイアウト（Nuxt UI ネイティブ再構築・2026-12-31）:
 //  - ヘッダー／ナビ／モバイルドロワー／下部タブを Nuxt UI コンポーネント＋ダーク対応で構築。
-//  - モバイルメニューは Nuxt UI の UDrawer（トリガー＝「メニュー」ボタン、パネルは #content）。
-//    open は v-model で管理し、下部タブの「メニュー」からも開ける。リンククリックで閉じる。
+//  - モバイルメニューは Nuxt UI の UDrawer（2027-01-01: トリガーは下部タブの「メニュー」のみ。
+//    ヘッダー側の重複ボタンは廃止）。open は v-model で管理し、リンククリックで閉じる。
 //  - 下部タブは position:fixed のまま（Nuxt UI に該当コンポーネントなし）。fixed が document
 //    基準で解決される環境での画面外消失対策は useViewportPin をタブバーのみ継続使用。
 //  - ログアウトは signOut 後に full reload（location.assign）して in-memory セッションも消す。
@@ -61,10 +61,12 @@ watch(
           <UButton size="xs" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
         </div>
 
-        <!-- モバイル（sm 未満）: UDrawer。トリガー（default slot）＝「メニュー」ボタン。
-             v-model:open で下部タブの「メニュー」からも開閉を制御。 -->
-        <UDrawer v-if="user" v-model:open="menuOpen" class="sm:hidden">
-          <UButton size="xs" variant="outline" color="neutral">メニュー</UButton>
+        <!-- モバイルのドロワー（2027-01-01: ヘッダーの「メニュー」ボタンを廃止）。
+             下部タブの「メニュー」と同一ドロワーへの重複導線は UI 上不要との判断で、
+             ヘッダーはブランドリンクのみ。UDrawer は default slot（トリガー）が無い形で
+             v-model:open のみ制御（DrawerTrigger は slots.default がある時だけ描画される）。
+             開く導線は下部タブのみ（bottom-tabbar はモバイルのみ表示）。 -->
+        <UDrawer v-if="user" v-model:open="menuOpen">
           <template #content>
             <p class="mb-3 truncate text-xs text-muted">{{ user?.email }}</p>
             <!-- リンククリックでドロワーを閉じる（バブルアップで一括） -->
