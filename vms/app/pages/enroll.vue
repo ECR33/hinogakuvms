@@ -568,12 +568,14 @@ onMounted(async () => {
             <template #header>
               <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
             </template>
-            <!-- 2027-01-01: 指定の 3 行構成へ（改行のみ変更・探して印刷／新規登録のボールドは維持） -->
-            <p class="text-sm text-muted">
-              参加者を特定して券面を印刷します。<br />
-              <strong>探して印刷</strong>は事前申込済み（または既に受付済み）の方をひとりずつ、代表者受付は結果の「グループを印刷」でグループ全員をまとめて印刷できます。<br />
-              <strong>新規登録</strong>は申込がない方をその場で登録して印刷します。
+            <!-- 2027-01-01: catalog/index と同じ「太字リード行＋説明」の構成へ再編
+                 （見劣り指摘・文言の意味は従来どおり保持） -->
+            <p class="text-sm font-semibold text-highlighted">参加者を特定して券面を印刷します</p>
+            <p class="mt-2 text-sm text-muted">
+              <strong>探して印刷</strong>は、受付番号・氏名・所属で事前申込済み（または既に受付済み）の方を探してひとりずつ印刷します。代表者受付は、結果の「グループを印刷」でグループ全員をまとめて印刷できます。<br />
+              <strong>新規登録</strong>は、申込がない方をその場で名簿に登録して印刷します。
             </p>
+            <p class="mt-2 text-sm text-muted">印刷は RUNNER（受付PC）の印刷キューから行われます。見つからなかった方は「新規登録へ」からその場で登録できます。</p>
             <template #footer>
               <div class="flex justify-end">
                 <UButton @click="helpOpen = false">閉じる</UButton>
