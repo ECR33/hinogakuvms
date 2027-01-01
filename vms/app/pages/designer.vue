@@ -965,19 +965,24 @@ function zoomIn() {
 }
 
 // ---- 起動（hub: designs/events は手動ボタンだが、vms ではマウント時に自動読み込み） ----
+// ドラッグは Pointer Events（pointerdown/move/up）: マウスとタッチ（スマホ）の両方に対応。
+// 旧 mousedown 系だとスマホで発火せずドラッグ不可だった（2027-01-01 修正）。
+// pointercancel も onUp で後始末（ドラッグ状態・スケール凍結の解除）する。
 onMounted(() => {
-  document.addEventListener("mousedown", onDown)
-  document.addEventListener("mousemove", onMove)
-  document.addEventListener("mouseup", onUp)
+  document.addEventListener("pointerdown", onDown)
+  document.addEventListener("pointermove", onMove)
+  document.addEventListener("pointerup", onUp)
+  document.addEventListener("pointercancel", onUp)
   document.addEventListener("keydown", onKeydown)
   window.addEventListener("resize", onResize)
   void loadDesigns()
   void loadEvents()
 })
 onUnmounted(() => {
-  document.removeEventListener("mousedown", onDown)
-  document.removeEventListener("mousemove", onMove)
-  document.removeEventListener("mouseup", onUp)
+  document.removeEventListener("pointerdown", onDown)
+  document.removeEventListener("pointermove", onMove)
+  document.removeEventListener("pointerup", onUp)
+  document.removeEventListener("pointercancel", onUp)
   document.removeEventListener("keydown", onKeydown)
   window.removeEventListener("resize", onResize)
 })
@@ -1317,8 +1322,8 @@ onUnmounted(() => {
    券面の内容領域を枠分（4px）狭くし、線・矩形が右端ではみ出していた（2027-01-01 修正）。
    幅は wMm×scale＝内容幅として扱い、枠は外側に追加される hub と同じ geometry にする。 */
 .ticket { position: relative; box-sizing: content-box; border: 2px solid #333; background: #fff; }
-.tbox { position: absolute; white-space: nowrap; border: 1px solid transparent; cursor: grab; user-select: none; box-sizing: border-box; padding: 0 4px; background: transparent; }
-.tgraphic { position: absolute; box-sizing: border-box; cursor: grab; user-select: none; }
+.tbox { position: absolute; white-space: nowrap; border: 1px solid transparent; cursor: grab; user-select: none; box-sizing: border-box; padding: 0 4px; background: transparent; touch-action: none; }
+.tgraphic { position: absolute; box-sizing: border-box; cursor: grab; user-select: none; touch-action: none; }
 .tgraphic.sel { outline: 1px dashed #2563eb; }
 .tgraphic:active { cursor: grabbing; }
 .ghandle { position: absolute; display: block; right: -7px; bottom: -7px; width: 12px; height: 12px; background: #2563eb; border: 1px solid #fff; border-radius: 50%; cursor: nwse-resize; z-index: 5; }
