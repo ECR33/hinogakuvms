@@ -106,6 +106,8 @@ const designs = ref<TicketDesign[]>([])
 const selectedDesignId = ref("")
 const designId = ref("")
 const designName = ref("")
+// 2027-01-02: 新規作成モード（true=属性を入力欄で促す／false=既存選択で属性は表示中心）
+const isNewDesign = ref(false)
 const labelWidth = ref<number | string>(62)
 const continuous = ref(true)
 const autoCut = ref(true)
@@ -891,14 +893,23 @@ function selectDesign(id: string) {
   const hit = designs.value.find((d) => d.id === id)
   if (hit) loadDesignIntoEditor(hit)
   else loadDesignIntoEditor({ id, name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
+  // 2027-01-02: 一覧から既存を選んだら属性は「表示」モード（id は変更不可・削除可）。
+  isNewDesign.value = !hit
 }
 function onDesignChange() {
   selectDesign(selectedDesignId.value)
 }
 function newDesign() {
+  // 2027-01-02: 新規は「作成」モード = 属性を入力欄として表示（id/name 入力を促す）。
+  isNewDesign.value = true
   loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
 }
 async function save() {
+  // 2027-01-02: 作成モードで id 未入力なら送信前に促す（API エラートーストより直接的）。
+  if (!designId.value.trim()) {
+    toast.add({ title: "id を入力してください（英数・-・_）", color: 'error', duration: 5000 })
+    return
+  }
   busySave.value = true
   try {
     const res = await $fetch<{ result?: string }>("/api/designs", { method: "POST", body: { design: collectDesign() } })
@@ -997,9 +1008,11 @@ onUnmounted(() => {
     <ClientOnly><Teleport to="#page-title">
       <h1 class="truncate text-sm font-semibold text-highlighted">券面デザイン</h1>
     </Teleport></ClientOnly>
-    <!-- 2027-01-01: ヘッダー行とデザインバーを 1 枚に統合（縦スペース節約）。
-         左から順に 選択系（デザイン一覧・新規／id・name）→ 実行文（保存・テスト印刷・削除）。
-         USelect の選択で id/name が自動流入、id 入力は新規作成時のみ触る（従来動作そのまま）。 -->
+    <!-- 2027-01-02: 選択/作成で属性の出し分け（ユーザー方針）。
+         ・選択モード: デザイン選択に集中。id は表示のみ（既存 id は変更不可＝事故防止）、
+           name のみ表示名として編集可。
+         ・作成モード（新規）: id/name とも入力欄を出して入力を促す。id 未入力では保存しない。
+         削除は既存選択時のみ（作成途中のデザインに削除は無い）。 -->
     <div class="hdr">
       <UFormField label="デザイン">
         <div class="flex items-center gap-2">
@@ -1007,17 +1020,20 @@ onUnmounted(() => {
           <UButton variant="outline" color="neutral" @click="newDesign">新規</UButton>
         </div>
       </UFormField>
-      <UFormField label="id（新規のみ・英数・-・_）">
-        <UInput v-model="designId" placeholder="default" class="w-[150px]" />
+      <UFormField v-if="isNewDesign" label="id（英数・-・_）">
+        <UInput v-model="designId" placeholder="新しい id を入力" class="w-[150px]" />
+      </UFormField>
+      <UFormField v-else label="id">
+        <div class="flex h-9 items-center text-sm font-semibold text-highlighted">{{ designId || "—" }}</div>
       </UFormField>
       <UFormField label="name（表示名）">
         <UInput v-model="designName" placeholder="デフォルト券面" class="w-[150px]" />
       </UFormField>
       <!-- spinner span は UButton の :loading（内蔵スピナー・disabled も同時に担保）へ
            ラベルの 処理中…／通常 の条件分岐は従来どおり残す。削除は danger 規約の error outline -->
-      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : "保存" }}</UButton>
+      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : isNewDesign ? "作成" : "保存" }}</UButton>
       <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
-      <UButton color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
+      <UButton v-if="!isNewDesign" color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
            2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
            保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
