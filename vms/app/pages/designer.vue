@@ -221,13 +221,13 @@ function doUndo() {
   if (!undoStack.value.length) { toast.add({ title: "元に戻せる操作がありません", color: 'error', duration: 7000 }); return }
   redoStack.value.push(snapDesign())
   restoreSnap(undoStack.value.pop()!)
-  toast.add({ title: "1 操作元に戻しました（Ctrl+Shift+Z でやり直し可）", color: 'success', duration: 4000 })
+  // 2027-01-02: 「1 操作元に戻しました」トーストは廃止。プレビューが差し替わることで分かる。
+  // 戻せる操作が無い場合の通知は、押したのに何も起きないことを示すので残す。
 }
 function doRedo() {
   if (!redoStack.value.length) { toast.add({ title: "やり直せる操作がありません", color: 'error', duration: 7000 }); return }
   undoStack.value.push(snapDesign())
   restoreSnap(redoStack.value.pop()!)
-  toast.add({ title: "1 操作やり直しました", color: 'success', duration: 4000 })
 }
 function onKeydown(e: KeyboardEvent) {
   if (!(e.ctrlKey || e.metaKey)) return
@@ -1094,6 +1094,11 @@ onUnmounted(() => {
           <p class="text-sm font-semibold text-highlighted">券面デザインの作成・編集</p>
           <p class="mt-2 text-sm text-muted">
             テキスト（ボックス）や線・矩形をドラッグで配置して券面を作成します。グリッド吸着で位置をそろえられます。「テスト印刷」で実際の印刷物を確認し、「保存」でデザイン一覧（designs タブ）に保管します。受付で使うデザインは MAPPER のイベント設定（各名簿の「設定」タブ）で選びます。
+          </p>
+          <!-- 2027-01-02: undo/redo のトーストを廃止したため、ショートカットの案内をここに移す
+               （undo/redo にボタンは無く、これまでキー操作のヒントはトーストだけだった） -->
+          <p class="mt-2 text-sm text-muted">
+            元に戻すは <strong>Ctrl+Z</strong>、やり直しは <strong>Ctrl+Shift+Z</strong>（または Ctrl+Y）です。
           </p>
           <template #footer>
             <div class="flex justify-end">
