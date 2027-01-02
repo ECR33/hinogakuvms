@@ -39,7 +39,7 @@ const statusItems = [
 // ⋯ メニューの UDropdownMenu items。外部リンクは { label, href, target }
 //（↗ アイコンと rel はライブラリ側。項目タップで自動クローズするため旧「閉じる」は不要）。
 const menuItems = computed(() => [
-  { label: 'catalog を再読込', disabled: loading.value, onSelect: () => { loadCatalog() } },
+  { label: 'イベント一覧を再読込', disabled: loading.value, onSelect: () => { loadCatalog() } },
   ...(catalogSheetId.value
     ? [{ label: 'catalog シートを開く', href: sheetUrl(catalogSheetId.value), target: '_blank', rel: 'noopener' }]
     : []),
@@ -72,6 +72,21 @@ function clearForm() {
   fStatus.value = 'open'
 }
 
+// 2027-01-02: 「行を追加/更新」カードを常時表示をやめ、ボタンで開く形式にした。
+// 初期状態は現状（イベント一覧）だけを見せ、追加・編集のときだけフォームを出す。
+// 用語はユーザー向けには「行」ではなく「イベント」で統一した（内部変数名の entry/行 はデータ構造の名称）。
+const formOpen = ref(false)
+
+function openNewEntry() {
+  clearForm()
+  formOpen.value = true
+}
+
+function closeForm() {
+  formOpen.value = false
+  clearForm()
+}
+
 async function loadCatalog() {
   if (loading.value) return
   loading.value = true
@@ -79,8 +94,9 @@ async function loadCatalog() {
     const j = await $fetch<{ entries?: CatalogEntry[]; note?: string; catalogSpreadsheetId?: string }>('/api/catalog')
     entries.value = j.entries ?? []
     catalogSheetId.value = (j.catalogSpreadsheetId ?? '').trim()
-    if (entries.value.length) toast.add({ title: `${entries.value.length} 件のイベント`, color: 'success', duration: 4000 })
-    else toast.add({ title: j.note ?? 'catalog に行がありません', color: 'error', duration: 7000 })
+    // 2027-01-02: 読み込み成功の「N 件のイベント」トーストを廃止（Info 相当でノイズ）。
+    // 空（要対応）と失敗だけはトーストで残す。読み込み中はカード内のスピナーで示す。
+    if (!entries.value.length) toast.add({ title: j.note ?? 'イベントが登録されていません', color: 'error', duration: 7000 })
   } catch (e) {
     toast.add({ title: `一覧取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -108,9 +124,8 @@ async function save() {
     )
     toast.add({ title: `保存完了（${j.result ?? 'ok'}）: ${j.entry?.eventCode ?? ''}`, color: 'success', duration: 4000 })
     await loadCatalog()
-    fCode.value = ''
-    fSheet.value = ''
-    fTitle.value = ''
+    // 保存できたらフォームを閉じて一覧に戻す（操作の一区切りを画面で示す）
+    closeForm()
   } catch (e) {
     toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -118,12 +133,13 @@ async function save() {
   }
 }
 
-// 既存行をフォームへ読み込んで編集する（保存すると event_code 一致で更新される）
+// 既存イベントをフォームへ読み込んで編集する（保存すると event_code 一致で更新される）
 function editEntry(e: CatalogEntry) {
   fCode.value = e.eventCode
   fSheet.value = e.spreadsheetId
   fTitle.value = e.title
   fStatus.value = e.status || 'open'
+  formOpen.value = true
 }
 
 // 行を削除（2027-01-01: window.confirm → UModal 確認ダイアログ。削除処理本体は不変）
@@ -191,7 +207,7 @@ onMounted(loadCatalog)
           <template #header>
             <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
           </template>
-          <p class="text-sm font-semibold text-highlighted">イベント（catalog 行）の追加・更新</p>
+          <p class="text-sm font-semibold text-highlighted">イベント（catalog の 1 行 = 1 イベント）の追加・更新</p>
           <p class="mt-2 text-sm text-muted">
             spreadsheet_id は Google 側で作成済みのSpreadsheet(名簿シート)を設定してください。このシステムのGoogleサービスアカウントにて編集できるように設定しておいてください。
           </p>
@@ -205,7 +221,23 @@ onMounted(loadCatalog)
     </UModal>
 
     <UCard class="mb-4">
-      <h2 class="mb-2 text-sm font-semibold text-highlighted">現在の catalog</h2>
+      <!-- 2027-01-02: 画面を開いたらまず「現状（イベント一覧）」だけを見せる。
+           用語は「行」ではなく「イベント」で統一（catalog は内部・シート側の呼び方）。 -->
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-highlighted">イベント一覧</h2>
+        <!-- 追加はボタンで起動（フォームは初期状態では出さない） -->
+        <UButton size="sm" :disabled="formOpen" @click="openNewEntry">イベントを追加</UButton>
+      </div>
+      <!-- 2027-01-02: 読み込み中はスピナー＋スケルトン（成功トーストを廃止したため、
+           代わりにここで「読込中」を見せる。空欄だと「イベントが無い」と誤解される） -->
+      <div v-if="loading" class="mb-2 flex items-center gap-2 text-xs text-muted">
+        <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <span>イベント一覧を読み込んでいます…</span>
+      </div>
+      <template v-if="loading">
+        <USkeleton class="mb-2 h-16 w-full" />
+        <USkeleton class="mb-2 h-16 w-full" />
+      </template>
       <!-- 1行=1カード。title が折り返して見づらかったり spreadsheet_id がはみ出したり
            するテーブル layout を廃し、スマホでも横スクロールなしで読める構成にした。
            順は event_code → title → spreadsheet_id（省略可）→ status → 操作。
@@ -242,20 +274,27 @@ onMounted(loadCatalog)
           </div>
         </div>
       </div>
+      <!-- 未登録（読み込み完了後）だけに出す -->
+      <p v-else-if="!loading" class="text-xs text-muted">
+        イベントが登録されていません。「イベントを追加」から登録してください。
+      </p>
     </UCard>
 
-    <UCard>
-      <h2 class="mb-2 text-sm font-semibold text-highlighted">行を追加 / 更新</h2>
-      <!-- 保存先が「既存行の更新」か「新規追加」かを常に見える化する -->
-      <!-- 2026-12-31: 旧 bg-amber 警告バナー → UAlert color="warning" variant="subtle"（本文は description slot） -->
-      <UAlert v-if="editingExisting" color="warning" variant="subtle" class="mb-2">
-        <template #description>
-          既存行を編集中: <strong>{{ fCode.trim() }}</strong> — 保存すると<strong>この行を更新</strong>します
-          <UButton class="ml-2" size="xs" variant="outline" color="neutral" @click="clearForm">代わりに新規作成（クリア）</UButton>
-        </template>
-      </UAlert>
-      <p v-else-if="fCode.trim()" class="mb-2 text-xs text-muted">
-        新規登録予定（event_code「{{ fCode.trim() }}」は catalog に未存在 → 保存で<strong>行を追加</strong>します）
+    <!-- 2027-01-02: フォームは常時表示をやめ、追加／編集を押したときだけ開く。
+         （用語は「イベント」に統一。保存成功後は閉じて一覧へ戻る） -->
+    <UCard v-if="formOpen" class="mb-4">
+      <h2 class="mb-2 text-sm font-semibold text-highlighted">
+        {{ editingExisting ? 'イベントを更新' : 'イベントを追加' }}
+      </h2>
+      <!-- 2027-01-02: 「既存イベントを編集中…」の警告バナーは廃止。
+           追加は一覧の「イベントを追加」ボタンで明示的に行うようになったため、
+           見出し（イベントを更新／イベントを追加）と保存ボタン（更新する／追加する）で十分。 -->
+      <!-- 未登録の code を入力したときだけ「追加になる」ことを明示（編集途中で code を書き換えた場合も含む） -->
+      <p v-if="fCode.trim() && !editingExisting" class="mb-2 text-xs text-muted">
+        event_code「{{ fCode.trim() }}」は未登録 → 保存すると<strong>新しいイベントとして追加</strong>されます
+      </p>
+      <p v-else-if="!fCode.trim()" class="mb-2 text-xs text-muted">
+        新しい event_code を入力すると、そのイベントを追加します。
       </p>
       <!-- 2026-12-31: 旧 .field-label/.field-input → UFormField＋UInput/USelect（間隔は gap-3 で維持） -->
       <div class="flex flex-col gap-3">
@@ -278,7 +317,11 @@ onMounted(loadCatalog)
         <UButton v-if="canOpenFormSheet" :href="sheetUrl(fSheet)" target="_blank" rel="noopener" variant="outline" color="neutral">
           spreadsheet_id のシートを開く
         </UButton>
-        <UButton :loading="saving" :disabled="saving" @click="save">{{ saving ? '保存中…' : '保存' }}</UButton>
+        <!-- 保存ボタンは「追加」か「更新」かをラベルで明示（行/登録などの言い回しは使わない） -->
+        <UButton :loading="saving" :disabled="saving" @click="save">
+          {{ saving ? '保存中…' : (editingExisting ? '更新する' : '追加する') }}
+        </UButton>
+        <UButton variant="outline" color="neutral" :disabled="saving" @click="closeForm">キャンセル</UButton>
       </div>
     </UCard>
 
@@ -288,10 +331,10 @@ onMounted(loadCatalog)
       <template #content>
         <UCard>
           <template #header>
-            <h3 class="text-base font-semibold text-highlighted">catalog の行を削除</h3>
+            <h3 class="text-base font-semibold text-highlighted">イベントを削除</h3>
           </template>
           <p class="text-sm text-muted">
-            「{{ delTarget?.eventCode }}」を削除しますか？<br />
+            「{{ delTarget?.eventCode }}」を catalog から削除しますか？<br />
             （名簿シート自体は削除されません）
           </p>
           <template #footer>

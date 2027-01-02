@@ -106,8 +106,9 @@ async function loadCatalog() {
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
     catalogEntries.value = j.entries ?? []
-    if (catalogEntries.value.length) toast.add({ title: `catalog: ${catalogEntries.value.length} 件のイベント`, color: 'success', duration: 4000 })
-    else toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
+    // 2027-01-02: 成功時の「catalog: N 件のイベント」トーストは廃止（Info 相当でノイズ）。
+    // 空と失敗だけは要対応なので残す。読み込み中はセレクト下にスピナーを出す。
+    if (!catalogEntries.value.length) toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
   } catch (e) {
     toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -126,6 +127,8 @@ async function loadCatalog() {
 async function loadEvent() {
   if (!selectedEvent.value || loadingEvent.value) return
   loadingEvent.value = true
+  // 2027-01-02: 選択のたびに自動で読むため、前のイベントの列を残さない（張替え中の誤表示防止）
+  headersBySheet.value = {}
   // ヘッダー（シート別）
   try {
     const j = await $fetch<{ headers?: SheetHeaders[] }>('/api/headers', { query: { event: selectedEvent.value } })
@@ -137,7 +140,6 @@ async function loadEvent() {
     return
   }
   // 既存マッピング（あれば読み込み・無ければ新規割当）
-  let note = ''
   try {
     const m = await $fetch<{ mapping?: Mapping }>('/api/mapping', { query: { event: selectedEvent.value } })
     const mp = m.mapping
@@ -153,7 +155,6 @@ async function loadEvent() {
       groupColumn.value = typeof mp.groupColumn === 'string' && cols.includes(mp.groupColumn) ? mp.groupColumn : ''
       // 券面デザインの選択を復元（P3・2026-12-27。未設定は空＝「未設定」が選択状態）
       printDesign.value = mp.printDesign ?? ''
-      note = '（既存設定を読み込みました）'
     }
   } catch {
     /* 既存設定なし＝新規割当 */
@@ -162,7 +163,8 @@ async function loadEvent() {
   const cols = colsOf(sheetName.value)
   if (!cols.includes(numberColumn.value)) numberColumn.value = ''
   if (!cols.includes(keyColumn.value)) keyColumn.value = ''
-  toast.add({ title: `シート ${sheets.value.length} 件・列読込済${note}`, color: 'success', duration: 4000 })
+  // 2027-01-02: 「シート N 件・列読込済」トーストは廃止。選択で自動読込になったため、
+  // 読むたびに成功トーストが出るのはノイズ。カードが差し替わること自体が完了の合図。
   loadingEvent.value = false
 }
 
@@ -207,14 +209,20 @@ async function save() {
 }
 
 const route = useRoute()
+// 2027-01-02: イベントを選択したら自動的にヘッダー・既存設定を読む（従来は読込ボタンが必須で、
+// 押すまで中身が出なかった）。1 選択 = /api/headers + /api/mapping の 2 往復で、
+// 会員数十人規模なら Google Sheets API のレート制限を心配する必要は無い。
+watch(selectedEvent, (code) => {
+  if (code) void loadEvent()
+})
 // ?event=<code> でそのイベントを事前選択＋自動読込（2026-12-28 メニュー整理 C・
 // トップページ コンソールのイベント別リンクから直接このイベントの設定へ）。
+// 2027-01-02: 上の watch が読むのでここでは選択だけ行う。
 onMounted(async () => {
   await loadCatalog()
   const qe = route.query.event
   if (qe && catalogEntries.value.some((e) => e.eventCode === String(qe))) {
     selectedEvent.value = String(qe)
-    await loadEvent()
   }
 })
 </script>
@@ -254,7 +262,7 @@ onMounted(async () => {
             <h3 class="text-base font-semibold text-highlighted">使い方の説明</h3>
           </template>
           <p class="text-sm text-muted">
-            catalog のイベントを選び、名簿シートの列を「照合キー・表示・印刷対象」に割当てます。保存先は各名簿の「設定」タブです。
+            イベントを選ぶと列と既存設定が自動的に読み込まれます。名簿シートの列を「照合キー・表示・印刷対象」に割当てて保存します（保存先は各名簿の「設定」タブ）。
           </p>
           <template #footer>
             <div class="flex justify-end">
@@ -268,14 +276,34 @@ onMounted(async () => {
     <UCard class="mb-4">
       <!-- 2026-12-31: select → USelect（items は label/value。「選択してください」は
            disabled の空値項目として残す。v-model の挙動は従来どおり） -->
-      <UFormField label="イベント（catalog）">
+      <UFormField label="イベント">
         <USelect v-model="eventSel" :items="eventItems" class="w-full" />
       </UFormField>
+      <!-- 2027-01-02: catalog 読込中はスピナー（成功トーストを廃止したため状態をここで示す）。
+           空リストだと「イベントが無い」と誤解されるのでスケルトンも置く -->
+      <div v-if="loadingList" class="mt-2 flex items-center gap-2 text-xs text-muted">
+        <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <span>イベント一覧を読み込んでいます…</span>
+      </div>
       <!-- 2026-12-31: 自作 spinner → UButton :loading（内蔵スピナー）。
            disabled 条件（読み込み中・未選択）は従来どおり明示的に残す。 -->
+      <!-- 2027-01-02: 選択したら自動でヘッダー・既存設定を読む（押す手間を省いた）。
+           ボタンは再読込だけ（Google Sheets API は 1 選択 = headers + mapping の 2 往復で、
+           会員数十人規模ではレート制限を心配する必要はない）。 -->
       <UButton class="mt-2" :loading="loadingEvent" :disabled="loadingEvent || !selectedEvent" @click="loadEvent">
-        {{ loadingEvent ? '読み込み中…' : 'ヘッダー・既存設定を読み込む' }}
+        {{ loadingEvent ? '読み込み中…' : 'イベントの設定を再読み込み' }}
       </UButton>
+      <!-- 2027-01-02: 自動読込中であることと、読んだ結果でカードが埋まることを示すスケルトン -->
+      <div v-if="loadingEvent" class="mt-2 flex items-center gap-2 text-xs text-muted">
+        <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <span>{{ selectedEvent }} の列と既存設定を読み込んでいます…</span>
+      </div>
+    </UCard>
+
+    <UCard v-if="loadingEvent" class="mb-4">
+      <USkeleton class="mb-2 h-8 w-full" />
+      <USkeleton class="mb-2 h-24 w-full" />
+      <USkeleton class="h-24 w-full" />
     </UCard>
 
     <UCard v-if="selectedEvent && Object.keys(headersBySheet).length">
