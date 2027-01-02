@@ -134,6 +134,12 @@ const gridStep = ref(5)
 const zoomIdx = ref(3)
 const fitWidth = ref(false)
 const canvasVisible = ref(false)
+// 2027-01-02: 狭い画面（スマホ）対応。
+//  ・isNarrow: 980px 未満（.layout の縦積みと同じ境界）。レイアウトの切り替え判定に使う
+//  ・detailOpen: 狭い画面では「選択中の詳細」を下部の半透明シート（オーバーレイ）で開く。
+//    券面（上部 sticky）を見せたまま値を編集できるようにするため（PC は aside のまま）
+const isNarrow = ref(false)
+const detailOpen = ref(false)
 const selInfo = ref("")
 
 // ---- テスト印刷・field キー ----
@@ -437,14 +443,20 @@ const selG = computed(() =>
 const isFieldSrc = computed(() => selRow.value?.source === "field")
 
 // ---- 選択（行と graphic は排他・hub ミラー） ----
+// 狭い画面では選択＝詳細シートの表示（タップ→値を触る、まで 1 操作で到達できるようにする）
 function selectRow(i: number) {
   selectedIdx.value = i
   selectedGIdx.value = null
   selInfo.value = `ボックス ${i + 1} を選択中`
+  if (isNarrow.value) detailOpen.value = true
 }
 function selectGraphic(i: number) {
   selectedIdx.value = null
   selectedGIdx.value = i
+  if (isNarrow.value) detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
 }
 
 // ---- ドラッグ配置（重なり透過選択・hub の onDown/onMove/onUp ミラー） ----
@@ -601,12 +613,22 @@ function onUp() {
   dragEpoch.value++ // スケール凍結解除 → 強制再評価
   selInfo.value = ((!moved && lastHitCount > 1) ? `（${lastHitCount}対象重なり・同一点再クリックで奥へ）` : "") +
     (isG ? `Graphic #${idx + 1} を選択中` : `ボックス ${idx + 1} を選択中`)
+  // 狭い画面: ドラッグ（移動）ではなくタップで選んだときだけ詳細シートを開く
+  // （ドラッグ中にシートが出てくると券面が見えないため）
+  if (isNarrow.value && !moved) detailOpen.value = true
 }
 
 function onResize() {
   const tw = ticketWrapEl.value
   if (tw) wrapWidth.value = tw.clientWidth
   autoFitCheck()
+  // 狭い画面判定（980px 未満＝.layout が縦積みになる境界と同じ）
+  const narrow = window.matchMedia("(max-width: 980px)").matches
+  if (narrow !== isNarrow.value) {
+    isNarrow.value = narrow
+    // 広げたらシートは不要（aside のパネルに戻る）
+    if (!narrow) detailOpen.value = false
+  }
 }
 // 画面が狭い（券面が利用幅に収まらない）とき自動で fit を ON（hub autoFitCheck ミラー・ON のみ）
 function autoFitCheck(): boolean {
@@ -644,12 +666,15 @@ function addRow() {
   r.yMm = nextFreeY()
   rows.value.push(r)
   selectedIdx.value = rows.value.length - 1
+  // 追加直後は「何を表示するか」を決める操作なので、狭い画面ではシートを開く
+  if (isNarrow.value) detailOpen.value = true
 }
 function delRow() {
   if (selectedIdx.value === null || selectedIdx.value >= rows.value.length) return
   pushUndo(snapDesign())
   rows.value.splice(selectedIdx.value, 1)
   selectedIdx.value = null
+  detailOpen.value = false
 }
 function addSize() {
   sizes.value.push({ name: "", mm: 6 }) // hub: pushUndo なし（ミラー）
@@ -697,6 +722,7 @@ function delGraphic() {
   pushUndo(snapDesign())
   graphics.value.splice(selectedGIdx.value, 1)
   selectedGIdx.value = null
+  detailOpen.value = false
 }
 
 // ---- 詳細パネルの入力（hub のハンドラミラー・pushUndo の位置も同一） ----
@@ -1125,6 +1151,7 @@ onMounted(() => {
   window.addEventListener("resize", onResize)
   void loadDesigns()
   void loadEvents()
+  onResize() // isNarrow の初期化（狭い画面ではレイアウトが変わる）
 })
 onUnmounted(() => {
   document.removeEventListener("pointerdown", onDown)
@@ -1153,7 +1180,7 @@ onUnmounted(() => {
          C 印刷     = aside 上部の「印刷」ブロック（テスト印刷ボタン → モーダルで対象イベント選択）
          編集モード（view/edit/new）は廃止し、開いたらすぐ編集できる。id は下書き（新規・複製）の時だけ入力。 -->
     <div class="objBar">
-      <UFormField label="デザイン">
+      <UFormField label="デザイン" class="objSel">
         <div class="flex items-center gap-2">
           <USelect v-model="selectedDesignId" :items="designItems" class="w-44" @update:modelValue="onDesignChange" />
           <!-- 2027-01-02: 一覧（designs / catalog）の読み込み中表示。Success トーストを廃止したので
@@ -1164,14 +1191,14 @@ onUnmounted(() => {
           </span>
         </div>
       </UFormField>
-      <UFormField v-if="isDraft" label="id（英数・-・_）">
+      <UFormField v-if="isDraft" label="id（英数・-・_）" class="objId">
         <UInput v-model="designId" placeholder="新しい id を入力" class="w-[150px]" />
       </UFormField>
-      <UFormField v-else label="id">
+      <UFormField v-else label="id" class="objId">
         <div class="flex h-9 items-center text-sm font-semibold text-highlighted">{{ designId || "—" }}</div>
       </UFormField>
-      <UFormField label="name">
-        <div class="flex h-9 items-center text-sm">{{ designName || "—" }}</div>
+      <UFormField label="name" class="objName">
+        <div class="flex h-9 items-center text-sm truncate">{{ designName || "—" }}</div>
       </UFormField>
       <div class="objActions">
         <UButton v-if="isDraft" variant="ghost" color="neutral" @click="discardDraft">下書きを破棄</UButton>
@@ -1409,9 +1436,19 @@ onUnmounted(() => {
 
         <!-- 詳細パネル: 2027-01-01 Nuxt UI 化（USelect/UInput/UCheckbox の controlled バインディング）。
              外部変更（選択切替・ドラッグ終了・Undo/Redo・読込）は selRow の reactive 再評価で
-             自動反映される（旧 syncPanels の役割は不要）。size の「既定」はセンチネル SIZE_BASE。 -->
-        <div v-if="selRow" class="secLabel">選択中の項目 — 詳細</div>
-        <div v-if="selRow" class="detailPanel">
+             自動反映される（旧 syncPanels の役割は不要）。size の「既定」はセンチネル SIZE_BASE。
+             2027-01-02: 狭い画面では .detailHost が下部の半透明シート（.detailSheet）になる。
+             券面は上部に sticky で固定したまま値だけ触れるようにするためで、マークは共通・class 切替のみ。 -->
+        <div v-if="selRow || selG" class="detailHost" :class="{ detailSheet: isNarrow, open: detailOpen }">
+          <div class="detailHead">
+            <span class="secLabel secInline">{{ selG ? "選択中の graphic — 詳細" : "選択中の項目 — 詳細" }}</span>
+            <span v-if="isNarrow" class="detailHeadActions">
+              <UButton size="xs" variant="outline" color="neutral" icon="i-lucide-undo-2" aria-label="元に戻す" title="元に戻す" :disabled="!undoStack.length" @click="doUndo" />
+              <UButton size="xs" variant="outline" color="neutral" icon="i-lucide-redo-2" aria-label="やり直し" title="やり直し" :disabled="!redoStack.length" @click="doRedo" />
+              <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-x" aria-label="詳細を閉じる" @click="closeDetail" />
+            </span>
+          </div>
+         <div v-if="selRow" class="detailPanel">
           <div class="detailGroup">
             <div>
               <label class="lbl">ソース</label>
@@ -1478,8 +1515,8 @@ onUnmounted(() => {
             <span class="txt">{{ graphicSummary(g) }}</span>
           </div>
         </div>
-        <!-- graphic 詳細も同様: 2027-01-01 Nuxt UI 化（selRow 詳細と同じ controlled バインディング） -->
-        <div v-if="selG" class="secLabel">選択中の graphic — 詳細</div>
+        <!-- graphic 詳細も同様: 2027-01-01 Nuxt UI 化（selRow 詳細と同じ controlled バインディング）。
+             見出しは上の .detailHead が兼務（狭い画面ではシートヘッダーになる） -->
         <div v-if="selG" class="detailPanel">
           <div class="detailGroup">
             <div>
@@ -1508,6 +1545,7 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+        </div><!-- /detailHost -->
 
       </aside>
     </div>
@@ -1542,6 +1580,63 @@ onUnmounted(() => {
 .aside { flex: 0 0 auto; width: 430px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 16px; }
 @media (max-width: 980px) { .layout { flex-direction: column; } .aside { width: 100%; } }
 
+/* ---- 狭い画面（スマホ）向けの重ね方（2027-01-02） ----
+   不満の三点への対応:
+   1) カード内の折り返しが中途半端 → flex-wrap をやめて列数を固定（objBar は 2 列グリッド、
+      設定欄・詳細欄は 2 列固定）。折返す位置を設計側で決める
+   2) 縦に長くなる → プレビュー（キャンバス）を上に sticky 固定。下はそのままスクロール
+   3) 詳細を編集するときに券面が見えない → 詳細を下部の半透明シート（オーバーレイ）へ。
+      券面が見えたまま値を触れる（スワイプでなく × で閉じる。undo/redo はシート内にある） */
+@media (max-width: 980px) {
+  .objBar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "sel act" "id name";
+    align-items: end;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .objBar .objSel { grid-area: sel; min-width: 0; }
+  /* 2列目に来るセレクトは列いっぱいまで伸ばす（w-44 は PC 側の自然幅として維持） */
+  .objBar .objSel .flex { width: 100%; }
+  .objBar .objSel .flex > div:first-child { width: 100%; }
+  .objBar .objId { grid-area: id; min-width: 0; }
+  .objBar .objName { grid-area: name; min-width: 0; }
+  .objActions { grid-area: act; margin-left: 0; }
+  /* 編集バーは折り返さない（狭い場合は横スクロール）。主操作が 2 段に見えないため */
+  .editBar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 10px; }
+  /* プレビューを上固定。券面が画面から消えないようにする（横幅 fit は autoFitCheck が担う） */
+  .canvas { position: sticky; top: 0; z-index: 15; padding: 12px; }
+  .canvas .canvasBar { flex-wrap: nowrap; overflow-x: auto; }
+  /* 設定欄・詳細欄は 2 列固定（flex-wrap の中途半端な折り返しを廃止） */
+  .rowGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+  .detailGroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 詳細シート: 半透明で券面を透かす。editBar（sticky bottom）より上に置く */
+  .detailHost.detailSheet {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 40;
+    max-height: 58vh;
+    overflow: auto;
+    padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--ui-bg-elevated) 86%, transparent);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    border-top: 1px solid var(--ui-border);
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.18);
+  }
+  .detailHost.detailSheet:not(.open) { display: none; }
+  .detailHost.detailSheet .detailHead {
+    position: sticky; top: 0;
+    background: color-mix(in srgb, var(--ui-bg-elevated) 86%, transparent);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    padding-top: 4px;
+  }
+  .detailHost.detailSheet .detailPanel { border: none; padding: 0; }
+}
+
 .secLabel { font-size: 13px; font-weight: 700; color: var(--ui-text-highlighted); margin: 14px 0 8px; border-bottom: 1px solid var(--ui-border-muted); padding-bottom: 4px; }
 .lbl { display: block; margin-bottom: 4px; font-weight: 600; font-size: 12px; }
 .muted { color: var(--ui-text-muted); font-size: 11px; }
@@ -1570,6 +1665,10 @@ onUnmounted(() => {
 .detailGroup { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .detailGroup:last-child { margin-bottom: 0; }
 .detailGroup > div { flex: 1; min-width: 105px; }
+/* 詳細パネルの見出し（2027-01-02: 狭い画面ではシートのヘッダーも兼ねる） */
+.detailHead { display: flex; align-items: center; gap: 8px; }
+.detailHead .secInline { flex: 1; margin: 14px 0 8px; }
+.detailHeadActions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 /* 2027-01-01: 幅指定は UInput/USelect の class（w-full/w-20）へ移行済みでこのルールは不要 */
 .btnRow { display: flex; gap: 8px; margin-bottom: 8px; }
 .btnRow button { flex: 1; } /* UButton の root <button> にも一致（2026-12-31） */
