@@ -923,10 +923,39 @@ function cancelEdit() {
   if (selectedDesignId.value) selectDesign(selectedDesignId.value)
   else loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
 }
+// 保存前に、よくある不備を「人が分かる言葉」で指摘する（2027-01-02）。
+// サーバ（hub）の validateDesign は rows[0] は field か text のどちらかが必要です、のような
+// 開発者向けの文言をそのまま返すため、新規作成直後（ボックスを追加しただけで中身が空）に
+// 利用者に意味が伝わらないトーストになっていた。ここでは問題のボックスを選択状態にして
+// 場所も示す。サーバ側検証はそのまま残す（最終的な担保はサーバ）。
+function checkDesignBeforeSave(): string | null {
+  if (!designName.value.trim()) return "name（表示名）を入力してください"
+  if (!rows.value.length) return "ボックスが 1 つもありません。「＋ 行追加」で券面に載せる項目や文字を置いてください"
+  for (let i = 0; i < rows.value.length; i++) {
+    const r = rows.value[i]!
+    if (r.source === "field" && !r.field.trim()) {
+      selectedIdx.value = i
+      return `${i + 1} 番目のボックスに表示する項目が選ばれていません。右の「選択中の項目 — 詳細」で field キーを選ぶか、ボックスを削除してください`
+    }
+    if (r.source === "text" && r.text === "") {
+      selectedIdx.value = i
+      return `${i + 1} 番目のボックスに表示する文字が入力されていません。右の「選択中の項目 — 詳細」で固定文を入れるか、ボックスを削除してください`
+    }
+  }
+  if (sizes.value.filter((s) => s.name && s.mm > 0).length === 0) {
+    return "文字サイズが 1 つも定義されていません。「文字サイズ（名前 → mm）」で サイズを編集 → サイズ追加 から 6mm などを追加してください"
+  }
+  return null
+}
 async function save() {
   // 2027-01-02: 作成モードで id 未入力なら送信前に促す（API エラートーストより直接的）。
   if (!designId.value.trim()) {
     toast.add({ title: "id を入力してください（英数・-・_）", color: 'error', duration: 5000 })
+    return
+  }
+  const problem = checkDesignBeforeSave()
+  if (problem) {
+    toast.add({ title: `保存できません: ${problem}`, color: 'error', duration: 9000 })
     return
   }
   busySave.value = true
