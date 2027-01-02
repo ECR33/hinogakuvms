@@ -1,11 +1,14 @@
 <script setup lang="ts">
+// 2027-01-02: ⋯ メニューの items を型注釈するため（自動 import されない型）
+import type { DropdownMenuItem } from "@nuxt/ui"
 // DESIGNER 券面デザイン（Nuxt ネイティブページ・2026-12-28）
 // hub/src/designer-ui.ts の移植（幾何セマンティクスはミラー・§4.2 の TicketDesign 形式）。
 //
-// レイアウト（hub と同一・2カラム）:
-//   header（id/name＋保存＋テスト印刷）／デザインバー
-//   ＋2カラム: 左＝キャンバス（券面プレビュー＋ドラッグ配置）／右＝aside（ラベル設定＋
-//   文字サイズ＋ボックスリスト＋詳細パネル＋グラフィック＋テスト印刷）。狭い画面では縦積み。
+// レイアウト（2027-01-02: 対象ごとに 3 段へ分離）:
+//   A 対象バー（デザインセレクト＋id/name 表示＋⋯: 新規作成/複製/名前を変更/削除）
+//   B 編集バー（↩︎↪︎ ＋ ＋テキスト/＋線/＋枠 ＋ 保存。狭い画面では下に sticky）
+//   ＋2カラム: 左＝キャンバス（券面プレビュー＋ドラッグ配置）／右＝aside（印刷＋
+//   ラベル設定＋文字サイズ＋ボックスリスト＋詳細パネル＋グラフィック）。狭い画面では縦積み。
 //
 // 認証（テナント会員）と membership は auth.global.ts ミドルウェア＋レイアウトが担保するため、
 // ページ内の認証 UI（トークン入力／Google ボタン／アカウントバー）は持たない（2f23ee9 の設計）。
@@ -108,7 +111,10 @@ const designId = ref("")
 const designName = ref("")
 // 2027-01-02: デザイン操作の段階開示（ユーザー方針）。
 // view=選択のみ（属性は読み取り表示）／ edit=編集（name 入力・削除）／ new=新規作成（id/name 入力）
-const designMode = ref<"view" | "edit" | "new">("view")
+// 2027-01-02: UI 再整理（3 段分離）。view / edit / new の 3 モードを廃し、
+// 「編集中かどうか」は常に編集可（ドラッグ・追加は開いてすぐできる）にした。
+// 残す状態は「未保存の下書き（新規作成・複製）」だけ — id を入力・変更できるか否かの差。
+const isDraft = ref(false)
 const labelWidth = ref<number | string>(62)
 const continuous = ref(true)
 const autoCut = ref(true)
@@ -908,27 +914,75 @@ function selectDesign(id: string) {
   const hit = designs.value.find((d) => d.id === id)
   if (hit) loadDesignIntoEditor(hit)
   else loadDesignIntoEditor({ id, name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
-  // 2027-01-02: 一覧から選んだら常に view（選択のみ・属性は読み取り表示）。
-  designMode.value = "view"
+  // 一覧から選んだら保存済みの状態（id は変更できない）
+  isDraft.value = false
 }
 function onDesignChange() {
   selectDesign(selectedDesignId.value)
 }
-// 2027-01-02: 段階開示の入口。編集＝name 入力欄と削除を出す／新規作成＝id/name 入力欄を出す。
-// どちらも取り消しで view に戻る（編集内容はその場で再読込し破棄）。
-function enterEdit() {
-  if (designMode.value === "edit") { cancelEdit(); return }
-  designMode.value = "edit"
-}
+// 2027-01-02: 「編集」モードを廃止したので、デザイン行に対する操作は ⋯ メニューに集約した。
+// ・新規作成 / 複製 → 未保存の下書き（isDraft）として開く（id は自由に入力できる）
+// ・名前を変更 → 確認モーダルで name だけ変えて保存
+// ・削除 → 確認モーダル（danger）
 function newDesign() {
-  designMode.value = "new"
+  isDraft.value = true
+  designId.value = ""
+  designName.value = ""
   loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
+  selectedDesignId.value = ""
 }
-function cancelEdit() {
-  designMode.value = "view"
-  // 編集中の name 変更や作成途中の空枠を捨て、選択中のデザイン（あれば）を再読込する。
+function duplicateDesign() {
+  if (!designId.value.trim() || isDraft.value) return
+  const base = designId.value.trim()
+  let cand = `${base}-copy`
+  let n = 2
+  while (designs.value.some((d) => d.id === cand)) cand = `${base}-copy${n++}`
+  designId.value = cand
+  designName.value = `${designName.value || base} コピー`
+  isDraft.value = true
+  selectedDesignId.value = ""
+  toast.add({ title: `「${cand}」として複製しました。内容を確認して保存してください`, color: 'success', duration: 5000 })
+}
+function discardDraft() {
+  // 未保存の下書きを捨てて、保存済みの中に戻す
+  isDraft.value = false
   if (selectedDesignId.value) selectDesign(selectedDesignId.value)
-  else loadDesignIntoEditor({ id: "", name: "", label: { widthMm: 62, continuous: true, autoCut: true }, fontSizesMm: {}, rows: [] })
+  else if (designs.value.length) {
+    selectedDesignId.value = designs.value[0]!.id
+    selectDesign(designs.value[0]!.id)
+  } else {
+    designId.value = ""
+    designName.value = ""
+  }
+}
+// ⋯ メニュー（A 対象バー）: デザイン「行」に対する操作。下書き中は 複製/名前を変更/削除 不可
+// （型を明示しないと item ごとに属性が揃わないため union が崩れて UDropdownMenu の props に合わない）
+const designMenu = computed<DropdownMenuItem[][]>(() => [
+  [
+    { label: "新規作成", icon: "i-lucide-file-plus", onSelect: () => newDesign() },
+    { label: "複製", icon: "i-lucide-copy", disabled: isDraft.value || !designId.value, onSelect: () => duplicateDesign() },
+  ],
+  [
+    { label: "名前を変更", icon: "i-lucide-text-cursor-input", disabled: isDraft.value || !designId.value, onSelect: () => openRename() },
+    { label: "削除", icon: "i-lucide-trash-2", color: "error", disabled: isDraft.value || !designId.value, onSelect: () => openDelete() },
+  ],
+])
+// 名前を変更（⋯ メニュー）: 今開いている券面の内容はそのまま、name だけ変えて保存する
+const renameOpen = ref(false)
+const renameValue = ref("")
+function openRename() {
+  renameValue.value = designName.value
+  renameOpen.value = true
+}
+async function applyRename() {
+  const name = renameValue.value.trim()
+  if (!name) {
+    toast.add({ title: "name（表示名）を入力してください", color: 'error', duration: 5000 })
+    return
+  }
+  designName.value = name
+  renameOpen.value = false
+  await save()
 }
 // 保存前に、よくある不備を「人が分かる言葉」で指摘する（2027-01-02）。
 // サーバ（hub）の validateDesign は rows[0] は field か text のどちらかが必要です、のような
@@ -937,7 +991,7 @@ function cancelEdit() {
 // 場所も示す。サーバ側検証はそのまま残す（最終的な担保はサーバ）。
 function checkDesignBeforeSave(): string | null {
   if (!designName.value.trim()) return "name（表示名）を入力してください"
-  if (!rows.value.length) return "ボックスが 1 つもありません。「＋ 行追加」で券面に載せる項目や文字を置いてください"
+  if (!rows.value.length) return "ボックスが 1 つもありません。「＋ テキスト」で券面に載せる項目や文字を置いてください"
   for (let i = 0; i < rows.value.length; i++) {
     const r = rows.value[i]!
     if (r.source === "field" && !r.field.trim()) {
@@ -967,7 +1021,7 @@ async function save() {
   }
   busySave.value = true
   const savedId = designId.value.trim()
-  const wasNew = designMode.value === "new"
+  const wasDraft = isDraft.value
   try {
     const res = await $fetch<{ result?: string }>("/api/designs", { method: "POST", body: { design: collectDesign() } })
     toast.add({ title: `保存しました（designs タブ・${res.result ?? ""}）`, color: 'success', duration: 4000 })
@@ -975,13 +1029,19 @@ async function save() {
     // 編集の途中で保存すると券面が突然差し替わって見えていた）。一覧だけ更新する。
     await loadDesigns({ keep: true })
     selectedDesignId.value = savedId
-    // 新規作成 → 保存できたら編集モードに寄せる（id は実在するので入力欄にしない）
-    if (wasNew) designMode.value = "edit"
+    // 下書き（新規作成・複製）は保存で実在するデザインになるので id 編集を閉じる
+    if (wasDraft) isDraft.value = false
   } catch (e) {
     toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
     busySave.value = false
   }
+}
+// 削除は ⋯ メニュー経由の確認モーダル（目に触れさせない方針は維持）
+const deleteOpen = ref(false)
+function openDelete() {
+  if (!designId.value.trim() || isDraft.value) return
+  deleteOpen.value = true
 }
 async function delDesign() {
   const id = designId.value.trim()
@@ -990,6 +1050,7 @@ async function delDesign() {
   try {
     await $fetch("/api/designs?id=" + encodeURIComponent(id), { method: "DELETE" })
     toast.add({ title: "削除しました", color: 'success', duration: 4000 })
+    deleteOpen.value = false
     await loadDesigns()
   } catch (e) {
     toast.add({ title: `削除失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
@@ -1020,13 +1081,24 @@ async function loadMappingCols() {
     /* 取得失敗は無視（hub ミラー・field キー補完は従来値のまま） */
   }
 }
+// テスト印刷（2027-01-02: 印刷を 1 块に）: ボタン → 確認モーダルで対象イベントを選ぶ → job 投入。
+// 従来はヘッダーのボタン（即投入）と aside 最下段のセレクト（対象選択）に分かれていた。
+const testOpen = ref(false)
+function openTestPrint() {
+  if (!rows.value.length) {
+    toast.add({ title: "ボックスが 1 つもありません。券面に何も無い状態で印刷しません", color: 'error', duration: 7000 })
+    return
+  }
+  testOpen.value = true
+}
 async function testPrint() {
   const ev = selectedEvent.value
-  if (!ev) { toast.add({ title: "（設定）テスト印刷の対象イベントを選択してください", color: 'error', duration: 7000 }); return }
+  if (!ev) { toast.add({ title: "対象イベントを選択してください", color: 'error', duration: 7000 }); return }
   busyTest.value = true
   try {
     const res = await $fetch<{ job?: { id: string } }>("/api/designs/test", { method: "POST", body: { eventId: ev, design: collectDesign() } })
     toast.add({ title: `テスト job を投入しました（job ${res.job?.id ? res.job.id.slice(0, 8) : "?"}）`, color: 'success', duration: 4000 })
+    testOpen.value = false
   } catch (e) {
     toast.add({ title: `テスト印刷投入失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -1073,18 +1145,17 @@ onUnmounted(() => {
     <ClientOnly><Teleport to="#page-title">
       <h1 class="truncate text-sm font-semibold text-highlighted">券面デザイン</h1>
     </Teleport></ClientOnly>
-    <!-- 2027-01-02: 段階開示（ユーザー方針）。view モードは「選択」に集中 —
-         デザイン一覧セレクトと 編集／新規作成 ボタン、属性（id・name）は読み取り表示のみ。
-         ・編集: name 入力欄と削除を出す（既存 id は変更しない＝事故防止）。再タップで戻る。
-         ・新規作成: id/name を入力欄にして空枠を作る。保存で一覧に入り view へ戻る。
-         ・取り消し（cancelEdit）で編集内容は破棄し、選択中のデザインを再読込。
-         保存・テスト印刷はどのモードでも使える（キャンバス編集の保存は view のままでも可）。 -->
-    <div class="hdr">
+    <!-- 2027-01-02: ヘッダーを 3 段に分離（ユーザーと合意した方針）。
+         従来は flex-wrap の 1 行（.hdr）に「デザインを選ぶ／行を管理する／券面を編集する／
+         印刷する」の 4 対象が同じ重みで並び、狭い画面で折り返していた。
+         A 対象バー = デザインを選ぶ（セレクト）＋その行の所有操作（⋯: 複製・名前を変更・削除）
+         B 編集バー = 券面を変える操作（戻す・追加・保存）
+         C 印刷     = aside 上部の「印刷」ブロック（テスト印刷ボタン → モーダルで対象イベント選択）
+         編集モード（view/edit/new）は廃止し、開いたらすぐ編集できる。id は下書き（新規・複製）の時だけ入力。 -->
+    <div class="objBar">
       <UFormField label="デザイン">
         <div class="flex items-center gap-2">
           <USelect v-model="selectedDesignId" :items="designItems" class="w-44" @update:modelValue="onDesignChange" />
-          <UButton variant="outline" color="neutral" :disabled="!designId" :aria-pressed="designMode === 'edit'" @click="enterEdit">編集</UButton>
-          <UButton variant="outline" color="neutral" @click="newDesign">新規作成</UButton>
           <!-- 2027-01-02: 一覧（designs / catalog）の読み込み中表示。Success トーストを廃止したので
                「何も起きない」に見えないようここに置く -->
           <span v-if="loadingLists" class="flex items-center gap-1 text-[11px] text-muted">
@@ -1093,47 +1164,57 @@ onUnmounted(() => {
           </span>
         </div>
       </UFormField>
-      <UFormField v-if="designMode === 'new'" label="id（英数・-・_）">
+      <UFormField v-if="isDraft" label="id（英数・-・_）">
         <UInput v-model="designId" placeholder="新しい id を入力" class="w-[150px]" />
       </UFormField>
       <UFormField v-else label="id">
         <div class="flex h-9 items-center text-sm font-semibold text-highlighted">{{ designId || "—" }}</div>
       </UFormField>
-      <UFormField v-if="designMode === 'new' || designMode === 'edit'" label="name（表示名）">
-        <UInput v-model="designName" placeholder="デフォルト券面" class="w-[150px]" />
-      </UFormField>
-      <UFormField v-else label="name">
+      <UFormField label="name">
         <div class="flex h-9 items-center text-sm">{{ designName || "—" }}</div>
       </UFormField>
-      <!-- spinner span は UButton の :loading（内蔵スピナー・disabled も同時に担保）へ
-           ラベルの 処理中…／通常 の条件分岐は従来どおり残す。削除は danger 規約の error outline。
-           削除は編集モードのみ（目に触れさせない方針）。 -->
-      <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : designMode === 'new' ? "作成" : "保存" }}</UButton>
-      <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
-      <UButton v-if="designMode === 'edit'" color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
-      <UButton v-else-if="designMode === 'new'" variant="ghost" color="neutral" @click="cancelEdit">取り消し</UButton>
-      <!-- 2027-01-02: 元に戻す／やり直しはキーボード（Ctrl+Z 系）だけの操作だったため、
-           スマホでは使えなかった（ドラッグは Pointer Events でタッチ対応済みなので、
-           置き只剩りの入口が無くそこが穴だった）。アイコンボタンを常設し、
-           戻せる／やり直せる件数に応じて disabled にする（トーストに頼らない）。 -->
-      <UButton
-        variant="outline"
-        color="neutral"
-        icon="i-lucide-undo-2"
-        aria-label="元に戻す"
-        title="元に戻す（Ctrl+Z）"
-        :disabled="!undoStack.length"
-        @click="doUndo"
-      />
-      <UButton
-        variant="outline"
-        color="neutral"
-        icon="i-lucide-redo-2"
-        aria-label="やり直し"
-        title="やり直し（Ctrl+Shift+Z）"
-        :disabled="!redoStack.length"
-        @click="doRedo"
-      />
+      <div class="objActions">
+        <UButton v-if="isDraft" variant="ghost" color="neutral" @click="discardDraft">下書きを破棄</UButton>
+        <UDropdownMenu :items="designMenu">
+          <UButton variant="outline" color="neutral" icon="i-lucide-ellipsis" aria-label="デザインの一覧操作" />
+        </UDropdownMenu>
+      </div>
+    </div>
+    <!-- B: 編集バー（券面を変える操作）。undo/redo はキーボードだけだとスマホで使えなかった
+         （ドラッグは Pointer Events でタッチ対応済み）。戻せる／やり直せる件数で disabled にする。
+         狭い画面では下に固定する（.editBar の @media、親指圏内に主操作を残すため）。 -->
+    <div class="editBar">
+      <div class="editGroup">
+        <UButton
+          variant="outline"
+          color="neutral"
+          icon="i-lucide-undo-2"
+          aria-label="元に戻す"
+          title="元に戻す（Ctrl+Z）"
+          :disabled="!undoStack.length"
+          @click="doUndo"
+        />
+        <UButton
+          variant="outline"
+          color="neutral"
+          icon="i-lucide-redo-2"
+          aria-label="やり直し"
+          title="やり直し（Ctrl+Shift+Z）"
+          :disabled="!redoStack.length"
+          @click="doRedo"
+        />
+      </div>
+      <span class="barSep" aria-hidden="true" />
+      <div class="editGroup">
+        <UButton size="sm" variant="outline" color="neutral" @click="addRow">＋ テキスト</UButton>
+        <UButton size="sm" variant="outline" color="neutral" @click="addLine">＋ 線</UButton>
+        <UButton size="sm" variant="outline" color="neutral" @click="addBox">＋ 枠</UButton>
+      </div>
+      <span class="barSep" aria-hidden="true" />
+      <div class="editGroup">
+        <UButton :loading="busySave" @click="save">{{ busySave ? "処理中…" : isDraft ? "作成" : "保存" }}</UButton>
+      </div>
+    </div>
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
            2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
            保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
@@ -1147,7 +1228,6 @@ onUnmounted(() => {
           @click="helpOpen = true"
         >?</UButton>
       </Teleport></ClientOnly>
-    </div>
     <!-- ? ヘルプ（2027-01-01: インラインパネル → UModal・他ページと同じ流儀）。
          ? は恒常トリガー（designer は ⋯ を持たない）・⋯ と役割が異なるため統合しない。 -->
     <UModal v-model:open="helpOpen">
@@ -1158,16 +1238,80 @@ onUnmounted(() => {
           </template>
           <p class="text-sm font-semibold text-highlighted">券面デザインの作成・編集</p>
           <p class="mt-2 text-sm text-muted">
-            テキスト（ボックス）や線・矩形をドラッグで配置して券面を作成します。グリッド吸着で位置をそろえられます。「テスト印刷」で実際の印刷物を確認し、「保存」でデザイン一覧（designs タブ）に保管します。受付で使うデザインは MAPPER のイベント設定（各名簿の「設定」タブ）で選びます。
+            上から順に <strong>デザインを選ぶ</strong> → <strong>編集バーで追加・保存</strong> → <strong>印刷</strong> です。テキスト（ボックス）や線・矩形をドラッグで配置して券面を作成します。グリッド吸着で位置をそろえられます。「テスト印刷」で実際の印刷物を確認し、「保存」でデザイン一覧（designs タブ）に保管します。受付で使うデザインは MAPPER のイベント設定（各名簿の「設定」タブ）で選びます。
+          </p>
+          <p class="mt-2 text-sm text-muted">
+            デザイン行そのものへの操作（<strong>新規作成／複製／名前を変更／削除</strong>）は、セレクトの右の <strong>⋯</strong> にまとめてあります。
           </p>
           <!-- 2027-01-02: undo/redo のトーストを廃止したため、入口の案内をここに移す。
-               キーボードが無い端末（スマホ・タブレット）用にヘッダーの ↩︎ ↪︎ ボタンでも戻せる -->
+               キーボードが無い端末（スマホ・タブレット）用に編集バーの ↩︎ ↪︎ ボタンでも戻せる -->
           <p class="mt-2 text-sm text-muted">
-            元に戻す／やり直しは ヘッダーの <strong>↩︎ ↪︎</strong> ボタン、キーボードなら <strong>Ctrl+Z</strong> / <strong>Ctrl+Shift+Z</strong>（または Ctrl+Y）です。
+            元に戻す／やり直しは 編集バーの <strong>↩︎ ↪︎</strong> ボタン、キーボードなら <strong>Ctrl+Z</strong> / <strong>Ctrl+Shift+Z</strong>（または Ctrl+Y）です。
           </p>
           <template #footer>
             <div class="flex justify-end">
               <UButton @click="helpOpen = false">閉じる</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
+
+    <!-- 2027-01-02: ⋯ メニューの操作（名前を変更・削除）は確認モーダル経由。
+         削除は以前から「目に触れさせない」方針だったので同じ隐蔽レベルを維持する。 -->
+    <UModal v-model:open="renameOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">デザイン名を変更</h3>
+          </template>
+          <p class="text-sm text-muted">id（{{ designId }}）は変えません。一覧と受付で表示される名前だけを変更します。</p>
+          <UFormField label="name（表示名）" class="mt-3">
+            <UInput v-model="renameValue" placeholder="デフォルト券面" />
+          </UFormField>
+          <template #footer>
+            <div class="flex justify-end gap-2">
+              <UButton variant="ghost" color="neutral" @click="renameOpen = false">キャンセル</UButton>
+              <UButton @click="applyRename">保存</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
+    <UModal v-model:open="deleteOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">デザインを削除</h3>
+          </template>
+          <p class="text-sm">
+            <strong>{{ designId }}</strong>（{{ designName || "名前なし" }}）を一覧から削除します。
+          </p>
+          <p class="mt-2 text-sm text-muted">受付でこのデザインを使っている名簿があると印刷できなくなります。</p>
+          <template #footer>
+            <div class="flex justify-end gap-2">
+              <UButton variant="ghost" color="neutral" @click="deleteOpen = false">キャンセル</UButton>
+              <UButton color="error" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除する" }}</UButton>
+            </div>
+          </template>
+        </UCard>
+      </template>
+    </UModal>
+    <!-- テスト印刷: 印刷するデータ（対象イベント）をここで選んでから投入する -->
+    <UModal v-model:open="testOpen">
+      <template #content>
+        <UCard>
+          <template #header>
+            <h3 class="text-base font-semibold text-highlighted">テスト印刷</h3>
+          </template>
+          <p class="text-sm text-muted">現在の券面（{{ designId || "未保存" }}）を、選んだイベントのサンプル値で刷ります。</p>
+          <UFormField label="対象イベント" class="mt-3">
+            <USelect v-model="selectedEvent" :items="eventItems" placeholder="イベントを選択" @update:modelValue="loadMappingCols" />
+          </UFormField>
+          <template #footer>
+            <div class="flex justify-end gap-2">
+              <UButton variant="ghost" color="neutral" @click="testOpen = false">キャンセル</UButton>
+              <UButton :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "印刷する" }}</UButton>
             </div>
           </template>
         </UCard>
@@ -1226,6 +1370,12 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- 2027-01-02: 印刷を 1 块に（従来はヘッダーのボタンと aside 最下段のセレクトに割れていた）。
+             ボタンで確認モーダルを開き、対象イベントを選んでから job を投入する（誤印刷防止）。 -->
+        <div class="secLabel">印刷</div>
+        <UButton variant="outline" color="neutral" icon="i-lucide-printer" @click="openTestPrint">テスト印刷</UButton>
+        <p class="muted testNote">現在の券面をサンプル値で試刷りします。RUNNER が接続っていれば印刷されます。</p>
+
         <div class="secLabel">文字サイズ（名前 → mm）</div>
         <!-- 概要（読み取り専用）は常時表示・編集パネルは既定非表示でトグルから表示
              2027-01-01: ネイティブ input → UInput（ハンドラは値受け方式へ変更済み・同期機構は不要） -->
@@ -1252,10 +1402,8 @@ onUnmounted(() => {
             <span class="txt">{{ rowPreview(r) }}</span>
           </div>
         </div>
-        <!-- 2026-12-31: UButton 化（.btnRow button の flex:1 は UButton の <button> に一致・
-             justify-center で従来の中央寄せを維持・danger は error outline 規約） -->
+        <!-- 2027-01-02: 追加（＋テキスト／＋線／＋枠）は編集バーへ集約したので、ここは削除操作のみ -->
         <div class="btnRow">
-          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addRow">＋ 行追加</UButton>
           <UButton size="sm" color="error" variant="outline" class="justify-center" :disabled="selectedIdx === null" @click="delRow">選択を削除</UButton>
         </div>
 
@@ -1320,10 +1468,8 @@ onUnmounted(() => {
         </div>
 
         <div class="secLabel">グラフィック（線／枠）— 区切り線・枠・角丸（実印刷は P4 でラスタ描画）</div>
-        <!-- 2026-12-31: UButton 化（行の btnRow と同じ流儀・danger は error outline） -->
+        <!-- 2027-01-02: ＋線／＋枠は編集バーへ集約したので、ここは削除操作のみ -->
         <div class="btnRow">
-          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addLine">＋ 線</UButton>
-          <UButton size="sm" variant="outline" color="neutral" class="justify-center" @click="addBox">＋ 枠（box）</UButton>
           <UButton size="sm" color="error" variant="outline" class="justify-center" :disabled="selectedGIdx === null" @click="delGraphic">選択を削除</UButton>
         </div>
         <div class="boxList">
@@ -1363,10 +1509,6 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="secLabel">テスト印刷の対象イベント</div>
-        <!-- 2026-12-31: USelect 化（loadMappingCols は v-model 反映後の selectedEvent を読む・従来動作と同一） -->
-        <USelect v-model="selectedEvent" :items="eventItems" class="w-full" @update:modelValue="loadMappingCols" />
-        <p class="muted testNote">サンプル値でテスト job を印刷キューへ投入します（RUNNER が接続っていれば印刷されます）。</p>
       </aside>
     </div>
 
@@ -1382,12 +1524,17 @@ onUnmounted(() => {
    （--ui-*）へ。券面 artwork（.ticket 等）は hub ミラーのため据え置き。 */
 .designerWrap { padding: 20px 0; max-width: 1240px; margin: 0 auto; }
 
-/* header（2027-01-01: デザインバーと統合し 1 枚化。flex-end でボタンを欄の下端に揃える）
-   2026-12-31: bg-white→bg-elevated・border-gray→border-default 相当。
-   .hdrField/.hdrLabel/.hdrInput は UFormField/UInput 化により不要となり削除。
-   .bar/.barLabel（旧デザインバー）も統合により削除 */
-.hdr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 12px; }
-.hdrNote { margin-left: auto; }
+/* A 対象バー（2027-01-02: .hdr の 4 対象混在を分離。「選ぶ／所有する」だけ）
+   2026-12-31 の面・枠はトークンのまま引き継ぎ。flex-wrap は最後の手段にしない（要素 3〜4 個）。 */
+.objBar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 12px 16px; margin-bottom: 8px; }
+.objActions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* B 編集バー（戻す・追加・保存）。狭い画面では下に固定して親指圏内に置く */
+.editBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--ui-bg-elevated); border: 1px solid var(--ui-border); border-radius: 8px; padding: 8px 16px; margin-bottom: 12px; }
+.editGroup { display: flex; align-items: center; gap: 6px; }
+.barSep { width: 1px; align-self: stretch; background: var(--ui-border-muted); }
+@media (max-width: 980px) {
+  .editBar { position: sticky; bottom: 0; z-index: 20; border-radius: 8px 8px 0 0; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08); }
+}
 
 /* 2カラム（狭い画面では縦積み・hub の @media 980px ミラー） */
 .layout { display: flex; align-items: stretch; gap: 16px; }
