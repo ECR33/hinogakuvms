@@ -109,7 +109,7 @@ async function loadCatalog() {
     catalogEntries.value = j.entries ?? []
     // 2027-01-02: 成功時の「catalog: N 件」トーストは廃止（Info 相当・読込中は下にスピナーを出す）。
     // 空と失敗だけは要対応なので残す。
-    if (!catalogEntries.value.length) toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
+    if (!catalogEntries.value.length) toast.add({ title: 'イベントが登録されていません', color: 'error', duration: 7000 })
   } catch (e) {
     toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -147,7 +147,8 @@ async function loadEvent() {
     for (const h of currentHeaders.value) {
       if (h !== numberColumn.value) formValues.value[h] = ''
     }
-    toast.add({ title: `フォーム準備完了（${currentHeaders.value.length} 列）`, color: 'success', duration: 4000 })
+    // 2027-01-02: 「フォーム準備完了（N 列）」トーストは廃止。読み込みの完了は
+    // フォーム自体が現れることが合図で、件数表示は Info 程度の価値しかなかった。
   } catch (e) {
     toast.add({ title: `ヘッダー取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -834,7 +835,17 @@ onMounted(async () => {
     <!-- タブ2: 新規登録（既存 ENROLL フロー・イベント選択でフォーム自動読み込み・2026-12-29）
          2026-12-31: Nuxt UI ネイティブ化（UCard/UFormField/UInput/UButton(:loading)・セマンティックカラー） -->
     <UCard v-if="activeTab === 'new'">
-      <p v-if="loadingForm" class="mb-2 text-xs text-muted">フォームを読み込み中…</p>
+      <!-- 2027-01-02: 読込中はスピナー＋スケルトン（小さな文字だけだと気づかれず、
+           入力欄が出ていない状態を「このイベントは列が無い」と誤解されていた） -->
+      <div v-if="loadingForm" class="mb-2 flex items-center gap-2 text-xs text-muted">
+        <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+        <span>フォーム（名簿シートの列）を読み込んでいます…</span>
+      </div>
+      <template v-if="loadingForm">
+        <USkeleton class="mb-3 h-9 w-full" />
+        <USkeleton class="mb-3 h-9 w-full" />
+        <USkeleton class="mb-3 h-9 w-2/3" />
+      </template>
       <div v-else-if="currentHeaders.length">
         <UFormField
           v-for="h in currentHeaders"
@@ -903,7 +914,7 @@ onMounted(async () => {
               >{{ e.title ? ` — ${e.title}` : '' }}
             </UButton>
             <p v-if="!catalogEntries.length" class="text-xs text-muted">
-              catalog にイベント行がありません。
+              イベントが登録されていません。
               <UButton size="xs" variant="outline" color="neutral" @click="loadCatalog">再読み込み</UButton>
             </p>
           </div>

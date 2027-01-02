@@ -108,7 +108,7 @@ async function loadCatalog() {
     catalogEntries.value = j.entries ?? []
     // 2027-01-02: 成功時の「catalog: N 件のイベント」トーストは廃止（Info 相当でノイズ）。
     // 空と失敗だけは要対応なので残す。読み込み中はセレクト下にスピナーを出す。
-    if (!catalogEntries.value.length) toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
+    if (!catalogEntries.value.length) toast.add({ title: 'イベントが登録されていません', color: 'error', duration: 7000 })
   } catch (e) {
     toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
