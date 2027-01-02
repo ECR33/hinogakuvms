@@ -1069,6 +1069,28 @@ onUnmounted(() => {
       <UButton variant="outline" color="neutral" :loading="busyTest" @click="testPrint">{{ busyTest ? "処理中…" : "テスト印刷" }}</UButton>
       <UButton v-if="designMode === 'edit'" color="error" variant="outline" :loading="busyDelete" @click="delDesign">{{ busyDelete ? "処理中…" : "削除" }}</UButton>
       <UButton v-else-if="designMode === 'new'" variant="ghost" color="neutral" @click="cancelEdit">取り消し</UButton>
+      <!-- 2027-01-02: 元に戻す／やり直しはキーボード（Ctrl+Z 系）だけの操作だったため、
+           スマホでは使えなかった（ドラッグは Pointer Events でタッチ対応済みなので、
+           置き只剩りの入口が無くそこが穴だった）。アイコンボタンを常設し、
+           戻せる／やり直せる件数に応じて disabled にする（トーストに頼らない）。 -->
+      <UButton
+        variant="outline"
+        color="neutral"
+        icon="i-lucide-undo-2"
+        aria-label="元に戻す"
+        title="元に戻す（Ctrl+Z）"
+        :disabled="!undoStack.length"
+        @click="doUndo"
+      />
+      <UButton
+        variant="outline"
+        color="neutral"
+        icon="i-lucide-redo-2"
+        aria-label="やり直し"
+        title="やり直し（Ctrl+Shift+Z）"
+        :disabled="!redoStack.length"
+        @click="doRedo"
+      />
       <!-- 保管ノートは ?（ヘルプ）へ退避（2026-12-30・コンテンツ集中）: 普段はヘッダーに出さない
            2027-01-01: ? をアプリバー（レイアウトの #page-actions）へ Teleport。
            保存・テスト印刷などの主操作はこの行に残す（ページ主語の操作のため）。 -->
@@ -1095,10 +1117,10 @@ onUnmounted(() => {
           <p class="mt-2 text-sm text-muted">
             テキスト（ボックス）や線・矩形をドラッグで配置して券面を作成します。グリッド吸着で位置をそろえられます。「テスト印刷」で実際の印刷物を確認し、「保存」でデザイン一覧（designs タブ）に保管します。受付で使うデザインは MAPPER のイベント設定（各名簿の「設定」タブ）で選びます。
           </p>
-          <!-- 2027-01-02: undo/redo のトーストを廃止したため、ショートカットの案内をここに移す
-               （undo/redo にボタンは無く、これまでキー操作のヒントはトーストだけだった） -->
+          <!-- 2027-01-02: undo/redo のトーストを廃止したため、入口の案内をここに移す。
+               キーボードが無い端末（スマホ・タブレット）用にヘッダーの ↩︎ ↪︎ ボタンでも戻せる -->
           <p class="mt-2 text-sm text-muted">
-            元に戻すは <strong>Ctrl+Z</strong>、やり直しは <strong>Ctrl+Shift+Z</strong>（または Ctrl+Y）です。
+            元に戻す／やり直しは ヘッダーの <strong>↩︎ ↪︎</strong> ボタン、キーボードなら <strong>Ctrl+Z</strong> / <strong>Ctrl+Shift+Z</strong>（または Ctrl+Y）です。
           </p>
           <template #footer>
             <div class="flex justify-end">
