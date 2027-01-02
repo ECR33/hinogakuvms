@@ -126,3 +126,100 @@ DNS 自動作成済み。workers.dev URL は RUNNER 向けに併存）。M5（�
 
 実装指示があったら: Supabase 側準備（`hinogaku` tenant への役員登録）→ Worker の 2 issuer 検証追加 →
 ランディング＋/catalog 新設（tenant 選択 UX 含む）→ 既存ページ改修 → M5 接続 の順。
+
+---
+
+# パスキー（WebAuthn）導入メモ（2027-01-02 追加・実装／Supabase 設定／本番実機確認済み）
+
+## 目的と棲み分け
+
+- **パスキーは「認証手段の追加」であり「認可の変更」ではない。** どちらの経路でも同じ Supabase
+  セッション／JWT が発行され、`vms/server/utils/auth.ts` の `requireMember()` と
+  `hub/src/auth.ts` の `checkOfficer` / `checkScanner`（ハブ側は本改名前の名称のまま）は無変更。
+- **Google OAuth = 身元の錨（identity anchor）兼 復旧経路**。`auth.users` の `sub`/`email` を生む唯一の経路。
+- **パスキー = 日常の入口**。discoverable credential なのでメール入力なしでログインできる。
+- **Supabase の仕様の制約**: パスキー登録は「既存で・メール確認済み・非匿名のログイン済みユーザー」が必須。
+  → 初回は必ず Google → 登録、の 2 歩になる（想定された設計）。
+
+## 変更した箇所（vms のみ）
+
+| ファイル | 内容 |
+| --- | --- |
+| `vms/app/composables/usePasskey.ts` | 新規。`register()` / `login()` / 対応判定 `isWebAuthnAvailable()` / エラー日本語化 / 「この端末で登録済み」判定 |
+| `vms/app/components/AuthButtons.vue` | 新規。パスキー＋Google の導線共通部品（`/` と `/login` で共用） |
+| `vms/app/pages/login.vue` | `AuthButtons` を使用。パスキー対応端末では「パスキーでログイン」を主ボタン、Google を復旧経路として常時表示 |
+| `vms/app/pages/index.vue` | 独自の Google ボタンを廃止し `AuthButtons` へ（ログアウト後のランディングにパスキー導線を出す）。読込中はスピナー＋`USkeleton` |
+| `vms/app/layouts/default.vue` | アカウントドロップダウン／モバイルドロワーに「この端末をパスキー登録」（この端末で登録済みなら非表示） |
+
+**変更していないもの**: `hub/src/*`（`checkOfficer` を含む）・RLS・`requireMember()`・RUNNER の `HUB_TOKEN`・
+hinotike（別 Supabase プロジェクト）・ハート部（checkin 冪等・印刷キュー・DO）。
+
+`@supabase/supabase-js` は実測 **2.121.0**。同バージョンでは passkey API はデフォルト有効で、
+ドキュメントにある `auth: { experimental: { passkey: true } }` は **deprecated（効かない・書かなくてよい）**。
+→ `nuxt.config.ts` の変更は不要だった。
+
+## Supabase プロジェクト側の設定（**共用基盤・要実施**）
+
+slack2mail / hinogakuforms と同一プロジェクトの設定なので **3 アプリ全てに効く**。
+有効化しない限りサーバは `passkey_disabled` を返す（アプリはトーストでそれを表示する）。
+
+1. **設定のスナップショットを先に取る**（復元用）:
+   ```bash
+   export SUPABASE_ACCESS_TOKEN=...   # ダッシュボード > Account > Tokens（このリポジトリには置いていない）
+   curl -s https://api.supabase.com/v1/projects/ekthiamerkjgnqxdzlih/config/auth \
+     -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+     | jq '{passkey_enabled, webauthn_rp_id, webauthn_rp_display_name, webauthn_rp_origins}'
+   ```
+2. **有効化**（ダッシュボード Authentication → Passkeys、または Management API PATCH）:
+   - `webauthn_rp_id` = **`hinogakuenpta.org`**（スキーム・ポート・パスなし）
+   - `webauthn_rp_origins` = **`https://vms.hinogakuenpta.org`**（当面は 1 本だけ。追加は最大 10 本）
+   - `webauthn_rp_display_name` = `Hinogaku VMS`
+3. **可逆性**: `passkey_enabled` の on/off は可逆で、Google OAuth・既存セッション・RLS には無影響。
+   Origins / Display Name も上記スナップショットで復元可。
+   ただし **RP ID だけ実質不可逆**（変更すると登録済みパスキーが全て使用不能になり再登録が必要）。
+   登録開始後は固定にすること。
+4. **料金**: 追加課金なし。パスキー認証は既存ユーザーの認証なので MAU も増えない。
+
+## 適用範囲（2027-01-02 確定）
+
+- **対象**: Nuxt（`vms`）の会員ログインのみ。
+- **対象外**: hub 内蔵 UI（`enroll-ui`/`mapper-ui`/`designer-ui`/`catalog-ui`・workers.dev オリジン）。
+  パスキーは RP ID と origin に暗号的に束縛されるため workers.dev では同じ credential が使えない。
+  → ここは Google / `HUB_TOKEN` のまま。
+- **受付の共用 PC は Google のままを推奨**（個人パスキーを共用機に登録すると本人しか開けない端末になり
+  交代運用が崩れる）。個人スマホがパスキーの主用途。
+- hinotike（スキャン担当）へ横展開する場合は別プロジェクト
+  （`gfcqidgvrtxxosthulna`）の設定変更が別途必要。
+
+## 「この端末で登録済み」の判定（メニューの出し分け）
+
+WebAuthn には **この端末に credential が存在するかを問い合わせる API が無い**
+（`navigator.credentials` に登録済みの鍵を列挙させる手段は仕様上存在しない）。
+`auth.passkey.list()` は **アカウント全体の登録一覧**を返すだけで、端末別の情報が取れない。
+
+→ そこで `usePasskey()` で、**登録成功／パスキーログイン成功**を `localStorage` の
+`vms:passkey-device:<user_id>` に記録し、それを `registered` として返す。
+ドロップダウン／ドロワーの「この端末をパスキー登録」は `supported && !registered` のときだけ出す。
+
+- 副作用は小さい: マークが消えても再登録できるだけ。サーバは二重登録を
+  `webauthn_credential_exists` で弾くため安全性は落ちない。
+- 逆方向（サーバ側で credential を削除したがマークは残る）は、登録メニューが出なくなる。
+  復旧は Google ログイン（`/login` に導線あり）。
+
+## 剥奪・運用
+
+- `tenant_users` から外せば、次の API 呼び出しで `requireMember()` / `checkOfficer()` が弾くので
+  **データアクセスは即時に止まる**（パスキーが残っていてもログイン後の画面は空になる）。
+- 丁寧にやるなら Dashboard（または Admin API `auth.admin.passkey.deletePasskey`）で credential も削除する 2 操作。
+- 登録一覧は Dashboard と `auth.passkey.list()`（friendly_name・last_used_at）で確認できる。
+- 多端末登録は想定内（上限超過は `too_many_passkeys`）。同期 Password Manager に依拠せず
+  「使う端末ごとに登録」が確実。
+
+## 実施済みの確認と残課題
+
+- Supabase 側: `passkey_enabled = true`、`webauthn_rp_id = hinogakuenpta.org` を有効化済み。
+  `POST /auth/v1/passkeys/authentication/options` が HTTP 200 を返すことで実測確認。
+- 本番実機: Google ログイン → 「この端末をパスキー登録」 → ログアウト → **パスキーで再ログイン成功**（ユーザー確認済み）。
+- 非対応ブラウザで Google のみの表示になること（`supported` は `onMounted` 後判定。SSR HTML には Google ボタンのみ出る）。
+- 残: Android / 他ブラウザでの登録－再ログイン確認、および複数人が同じ端末を使うケースの運用確認。
+  コード側の型チェックは追加エラーなし（ベースライン 39 件のまま）。

@@ -9,10 +9,31 @@
 const user = useSupabaseUser()
 const supabase = useSupabaseClient()
 const menuOpen = ref(false)
+const toast = useToast()
+
+// 2027-01-02: パスキー登録導線（ログイン済み会員のこの端末への credential 追加）。
+// 登録にはログイン済みであることが必須＝ここからしか押せない位置に置く。
+// pkRegistered: この端末で登録／パスキーログインに成功済みならメニューを出さない
+// （WebAuthn には端末上の credential を列挙する API が無いため、端末側の記録で判定している）。
+const { busy: pkBusy, supported: pkSupported, registered: pkRegistered, register: pkRegister } = usePasskey()
+
+async function registerPasskey() {
+  const result = await pkRegister()
+  if (result.ok) {
+    toast.add({ title: 'この端末にパスキーを登録しました', color: 'success' })
+  } else {
+    toast.add({ title: result.message ?? 'パスキー登録に失敗しました', color: 'error' })
+  }
+}
 
 // 2027-01-01: メールアドレス＋ログアウトをアカウントドロップダウンへ統合（ヘッダーの混雑解消）。
 const accountItems = computed(() => [
   [{ label: user.value?.email ?? '', disabled: true, color: 'neutral' as const }],
+  // 2027-01-02: パスキー登録（WebAuthn 対応端末のみ表示）。
+  // この端末での登録／パスキーログインが済んでいる場合は項目そのものを出さない。
+  ...(pkSupported.value && !pkRegistered.value
+    ? [[{ label: pkBusy.value ? 'パスキー登録中…' : 'この端末をパスキー登録', onSelect: () => registerPasskey() }]]
+    : []),
   // 2027-01-01: ホームの「（再ログイン）」リンクはヘッダーへ集約（メール表示と同居）。
   [{ label: '再ログイン', to: '/login' }],
   [{ label: 'ログアウト', onSelect: () => logout() }],
@@ -98,6 +119,21 @@ watch(
               <span class="mt-1 text-[10px] font-medium text-toned">当日</span>
               <UButton to="/enroll" variant="ghost" color="neutral" size="sm" class="justify-start">受付</UButton>
             </div>
+            <!-- 2027-01-02: パスキー登録（モバイルが主戦場なのでドロワーにも置く・対応端末のみ）。
+                 この端末で登録済みならボタンを出さず、登録済みであることだけ示す。 -->
+            <UButton
+              v-if="pkSupported && !pkRegistered"
+              class="mt-4 w-full"
+              variant="outline"
+              color="neutral"
+              :loading="pkBusy"
+              @click="registerPasskey"
+            >
+              この端末をパスキー登録
+            </UButton>
+            <p v-else-if="pkSupported && pkRegistered" class="mt-4 text-[10px] text-toned">
+              この端末はパスキー登録済みです（次回からパスキーでログインできます）。
+            </p>
             <UButton class="mt-4 w-full" variant="outline" color="neutral" @click="logout">ログアウト</UButton>
           </template>
         </UDrawer>
