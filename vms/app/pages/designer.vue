@@ -880,16 +880,23 @@ function errMsg(e: unknown): string {
   return err?.data?.statusMessage ?? err?.data?.message ?? err?.message ?? String(e)
 }
 
-async function loadDesigns() {
+// keep: 保存後の再読込で「編集中の券面」をそのまま残したいとき true（2027-01-02）。
+// 従来は保存のたびに一覧の先頭デザインへ切り替わり、編集途中の券面が別物に差し替わって
+// 見えていた（保存＝編集終了、ではないため）。一覧（designs タブ）は更新するが、
+// キャンバスの内容と選択中の id は触らない。
+async function loadDesigns(opts: { keep?: boolean } = {}) {
   loadingDesigns.value = true
   try {
     const res = await $fetch<{ designs?: TicketDesign[] }>("/api/designs")
     designs.value = res.designs ?? []
     // 2027-01-02: 成功時の「designs: N 件」トーストは廃止（Info 相当）。読み込み中はヘッダーのスピナーで示す
-    // hub ミラー: 一覧があれば先頭を選択（保存/削除後の再読込も同じ経路）
+    // hub ミラー: 一覧があれば先頭を選択（初読込・削除後の再読込は同じ経路）
     if (designs.value.length) {
-      selectedDesignId.value = designs.value[0]!.id
-      selectDesign(designs.value[0]!.id)
+      const keepCurrent = opts.keep && designs.value.some((d) => d.id === selectedDesignId.value)
+      if (!keepCurrent) {
+        selectedDesignId.value = designs.value[0]!.id
+        selectDesign(designs.value[0]!.id)
+      }
     }
   } catch (e) {
     toast.add({ title: `デザイン取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
@@ -959,10 +966,17 @@ async function save() {
     return
   }
   busySave.value = true
+  const savedId = designId.value.trim()
+  const wasNew = designMode.value === "new"
   try {
     const res = await $fetch<{ result?: string }>("/api/designs", { method: "POST", body: { design: collectDesign() } })
     toast.add({ title: `保存しました（designs タブ・${res.result ?? ""}）`, color: 'success', duration: 4000 })
-    await loadDesigns()
+    // 2027-01-02: 保存しても編集中の券面を表示し続ける（従来は一覧先頭のデザインへ切り替わり、
+    // 編集の途中で保存すると券面が突然差し替わって見えていた）。一覧だけ更新する。
+    await loadDesigns({ keep: true })
+    selectedDesignId.value = savedId
+    // 新規作成 → 保存できたら編集モードに寄せる（id は実在するので入力欄にしない）
+    if (wasNew) designMode.value = "edit"
   } catch (e) {
     toast.add({ title: `保存失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
