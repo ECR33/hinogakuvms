@@ -580,6 +580,9 @@ function onDown(e: MouseEvent) {
 
 function onMove(e: MouseEvent) {
   if (!drag) return
+  // タップ時に手指の震えで mousemove が 1〜3px 走る。これをドラッグ扱いすると
+  // 「タップで選択」が成立せず、詳細シート（オーバーレイ）が出なかった（2027-01-02）
+  if (!drag.moved && Math.abs(e.clientX - drag.px0) < 4 && Math.abs(e.clientY - drag.py0) < 4) return
   drag.moved = true
   const scale = canvasScale.value // drag 中は frozenScale（hub: currentScale 固定ミラー）
   const snap = gridSnap.value
@@ -1459,14 +1462,8 @@ onUnmounted(() => {
              自動反映される（旧 syncPanels の役割は不要）。size の「既定」はセンチネル SIZE_BASE。
              2027-01-02: 狭い画面では .detailHost が下部の半透明シート（.detailSheet）になる。
              券面は上部に sticky で固定したまま値だけ触れるようにするためで、マークは共通・class 切替のみ。 -->
-        <!-- シート本体の outside 面。× だけでなくここをタップでも閉じられるようにする
-             （閉じないとプレビューが縮んだままに見えるため） -->
-        <div
-          v-if="isNarrow && detailOpen && (selRow || selG)"
-          class="sheetScrim"
-          aria-hidden="true"
-          @click="closeDetail"
-        />
+        <!-- 狭い画面の詳細シートは .detailHost 自体がオーバーレイ。外側を覆う膜は置かない
+             （券面の部品をタップして別の部品の値へ切り替える操作を邪魔するため・2027-01-02） -->
         <div v-if="selRow || selG" class="detailHost" :class="{ detailSheet: isNarrow, open: detailOpen }">
           <div class="detailHead">
             <span class="secLabel secInline">{{ selG ? "選択中の graphic — 詳細" : "選択中の項目 — 詳細" }}</span>
@@ -1631,11 +1628,14 @@ onUnmounted(() => {
   .objBar .objId { grid-area: id; min-width: 0; }
   .objBar .objName { grid-area: name; min-width: 0; }
   .objActions { grid-area: act; margin-left: 0; }
-  /* 編集バーは折り返さない（狭い場合は横スクロール）。主操作が 2 段に見えないため */
-  .editBar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 10px; }
+  /* 編集バー: 横スクロールは出さない（スクロールバーが常時見える）。グループの境界で
+     きれいに折り返し、バー内のボタンは折不さない */
+  .editBar { flex-wrap: wrap; row-gap: 6px; padding: 6px 10px; }
+  .editBar .barSep { display: none; }
+  .editBar .editGroup:last-child { margin-left: auto; }
   /* プレビューを上固定。券面が画面から消えないようにする（横幅 fit は autoFitCheck が担う） */
   .canvas { position: sticky; top: 0; z-index: 15; padding: 12px; }
-  .canvas .canvasBar { flex-wrap: nowrap; overflow-x: auto; row-gap: 0; }
+  .canvas .canvasBar { flex-wrap: wrap; row-gap: 4px; }
   /* 項目自体を縮ませない（縮むとラベルが1文字ずつ縦に折れて高さだけ稼ぐ最悪の形になる） */
   .canvas .canvasBar > * { flex: none; white-space: nowrap; }
   /* 詳細シートが開いている間、プレビューは縮んで残る（券面を見ながら値を触れる） */
@@ -1664,13 +1664,6 @@ onUnmounted(() => {
     box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.18);
   }
   .detailHost.detailSheet:not(.open) { display: none; }
-  /* シートの外側（券面側の余白）をタップすると閉じる。× を探さなくて済む */
-  .sheetScrim {
-    position: fixed;
-    inset: 0;
-    z-index: 35;
-    background: rgba(0, 0, 0, 0.22);
-  }
   .detailHost.detailSheet .detailHead {
     position: sticky; top: 0;
     z-index: 2;
