@@ -133,6 +133,10 @@ const selInfo = ref("")
 // ---- テスト印刷・field キー ----
 const catalogEvents = ref<CatalogEntry[]>([])
 const selectedEvent = ref("")
+// 2027-01-02: 一覧読み込み中はヘッダーにスピナーを出す（Info トーストを廃止したため、ここで状態を示す）
+const loadingDesigns = ref(false)
+const loadingEvents = ref(false)
+const loadingLists = computed(() => loadingDesigns.value || loadingEvents.value)
 const mapCols = ref<string[]>([])
 const fieldKeys = computed(() => {
   const all = [...SYSTEM_KEYS]
@@ -877,10 +881,11 @@ function errMsg(e: unknown): string {
 }
 
 async function loadDesigns() {
+  loadingDesigns.value = true
   try {
     const res = await $fetch<{ designs?: TicketDesign[] }>("/api/designs")
     designs.value = res.designs ?? []
-    toast.add({ title: `designs: ${designs.value.length} 件`, color: 'success', duration: 4000 })
+    // 2027-01-02: 成功時の「designs: N 件」トーストは廃止（Info 相当）。読み込み中はヘッダーのスピナーで示す
     // hub ミラー: 一覧があれば先頭を選択（保存/削除後の再読込も同じ経路）
     if (designs.value.length) {
       selectedDesignId.value = designs.value[0]!.id
@@ -888,6 +893,8 @@ async function loadDesigns() {
     }
   } catch (e) {
     toast.add({ title: `デザイン取得失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
+  } finally {
+    loadingDesigns.value = false
   }
 }
 function selectDesign(id: string) {
@@ -948,13 +955,16 @@ async function delDesign() {
   }
 }
 async function loadEvents() {
+  loadingEvents.value = true
   try {
     const res = await $fetch<{ entries?: CatalogEntry[] }>("/api/catalog")
     catalogEvents.value = res.entries ?? []
-    toast.add({ title: `イベント: ${catalogEvents.value.length} 件`, color: 'success', duration: 4000 })
+    // 2027-01-02: 成功時の「イベント: N 件」トーストは廃止（Info 相当）
     await loadMappingCols()
   } catch (e) {
     toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
+  } finally {
+    loadingEvents.value = false
   }
 }
 async function loadMappingCols() {
@@ -1032,6 +1042,12 @@ onUnmounted(() => {
           <USelect v-model="selectedDesignId" :items="designItems" class="w-44" @update:modelValue="onDesignChange" />
           <UButton variant="outline" color="neutral" :disabled="!designId" :aria-pressed="designMode === 'edit'" @click="enterEdit">編集</UButton>
           <UButton variant="outline" color="neutral" @click="newDesign">新規作成</UButton>
+          <!-- 2027-01-02: 一覧（designs / catalog）の読み込み中表示。Success トーストを廃止したので
+               「何も起きない」に見えないようここに置く -->
+          <span v-if="loadingLists" class="flex items-center gap-1 text-[11px] text-muted">
+            <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+            一覧を読み込んでいます…
+          </span>
         </div>
       </UFormField>
       <UFormField v-if="designMode === 'new'" label="id（英数・-・_）">

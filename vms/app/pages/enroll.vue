@@ -107,8 +107,9 @@ async function loadCatalog() {
   try {
     const j = await $fetch<{ entries?: CatalogEntry[] }>('/api/catalog')
     catalogEntries.value = j.entries ?? []
-    if (catalogEntries.value.length) toast.add({ title: `catalog: ${catalogEntries.value.length} 件`, color: 'success', duration: 4000 })
-    else toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
+    // 2027-01-02: 成功時の「catalog: N 件」トーストは廃止（Info 相当・読込中は下にスピナーを出す）。
+    // 空と失敗だけは要対応なので残す。
+    if (!catalogEntries.value.length) toast.add({ title: 'catalog にイベント行がありません', color: 'error', duration: 7000 })
   } catch (e) {
     toast.add({ title: `catalog 読み込み失敗: ${errMsg(e)}`, color: 'error', duration: 7000 })
   } finally {
@@ -879,7 +880,15 @@ onMounted(async () => {
               窓口番号が未設定です。イベントを選ぶと設定を促します。
             </span>
           </p>
-          <div v-if="loadingList" class="text-xs text-muted">catalog を読み込み中…</div>
+          <!-- 2027-01-02: 読込中はスピナー＋スケルトン（成功トースト廃止に伴い状態をここで示す） -->
+          <div v-if="loadingList" class="flex flex-col gap-2">
+            <div class="flex items-center gap-2 text-xs text-muted">
+              <UIcon name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+              <span>catalog を読み込んでいます…</span>
+            </div>
+            <USkeleton class="h-9 w-full" />
+            <USkeleton class="h-9 w-full" />
+          </div>
           <div v-else class="flex flex-col gap-2">
             <UButton
               v-for="e in catalogEntries"
