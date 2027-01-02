@@ -246,6 +246,8 @@ function doRedo() {
   restoreSnap(redoStack.value.pop()!)
 }
 function onKeydown(e: KeyboardEvent) {
+  // 狭い画面の詳細シートは Esc でも閉じる（× が見つからないときのため）
+  if (e.key === "Escape" && isNarrow.value && detailOpen.value) { e.preventDefault(); closeDetail(); return }
   if (!(e.ctrlKey || e.metaKey)) return
   const k = (e.key || "").toLowerCase()
   if (k === "z" && !e.shiftKey) { e.preventDefault(); doUndo() }
@@ -1457,6 +1459,14 @@ onUnmounted(() => {
              自動反映される（旧 syncPanels の役割は不要）。size の「既定」はセンチネル SIZE_BASE。
              2027-01-02: 狭い画面では .detailHost が下部の半透明シート（.detailSheet）になる。
              券面は上部に sticky で固定したまま値だけ触れるようにするためで、マークは共通・class 切替のみ。 -->
+        <!-- シート本体の outside 面。× だけでなくここをタップでも閉じられるようにする
+             （閉じないとプレビューが縮んだままに見えるため） -->
+        <div
+          v-if="isNarrow && detailOpen && (selRow || selG)"
+          class="sheetScrim"
+          aria-hidden="true"
+          @click="closeDetail"
+        />
         <div v-if="selRow || selG" class="detailHost" :class="{ detailSheet: isNarrow, open: detailOpen }">
           <div class="detailHead">
             <span class="secLabel secInline">{{ selG ? "選択中の graphic — 詳細" : "選択中の項目 — 詳細" }}</span>
@@ -1654,12 +1664,23 @@ onUnmounted(() => {
     box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.18);
   }
   .detailHost.detailSheet:not(.open) { display: none; }
+  /* シートの外側（券面側の余白）をタップすると閉じる。× を探さなくて済む */
+  .sheetScrim {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    background: rgba(0, 0, 0, 0.22);
+  }
   .detailHost.detailSheet .detailHead {
     position: sticky; top: 0;
+    z-index: 2;
     background: color-mix(in srgb, var(--ui-bg-elevated) 86%, transparent);
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
     padding-top: 4px;
+    /* 入力欄がこの帯の下を潜るように、下にも余白を持たせる（× が常に見える） */
+    padding-bottom: 6px;
+    margin-bottom: -6px;
   }
   .detailHost.detailSheet .detailPanel { border: none; padding: 0; }
 }
