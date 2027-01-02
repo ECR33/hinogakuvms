@@ -90,6 +90,10 @@ const toast = useToast()
 const PX_PORTRAIT = 8
 const PX_LANDSCAPE = 4
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3]
+// 狭い画面でのプレビュー縦予算（ viewport 高さに対する比率 ）。詳細シートが開くと
+// シートが下から重なるので、券面はさらに小さめに縮む（2027-01-02）
+const PREVIEW_BUDGET = 0.34
+const PREVIEW_BUDGET_SHEET = 0.22
 const MARGIN_MM = 2
 const HIST_MAX = 50
 // システム項目（field キー補完・catalog 由来含む）
@@ -316,6 +320,8 @@ const dragEpoch = ref(0)
 // fit ボックスの DOM 実測幅（mm・index キー）。wrapWidth: ticketWrap の clientWidth
 const fitWidths = ref<Record<number, number>>({})
 const wrapWidth = ref(0)
+// 狭い画面の高さ予算用。viewport 高さ（onResize で更新）
+const viewportH = ref(0)
 const ticketEl = ref<HTMLElement | null>(null)
 const ticketWrapEl = ref<HTMLElement | null>(null)
 
@@ -353,7 +359,17 @@ const canvasScale = computed(() => {
   const tw = orientation.value === "landscape" ? maxRight.value + MARGIN_MM : geoLabelW.value
   if (tw <= 0) return zoomScale
   const avail = Math.max(120, wrapWidth.value - 10)
-  return Math.min(Math.max(avail / tw, 1), base * 4)
+  let s = Math.min(Math.max(avail / tw, 1), base * 4)
+  // 狭い画面（横幅 fit を自動 ON にしたとき）券面が画面を縦に埋め、設定欄や詳細シートが
+  // 写らなくなる。表示スケールに高さ予算を掛ける（描画専用で、hub の scale 数式は不変。
+  // 手動ズーム時は利用者が倍率を選んでいるので適用しない）
+  if (isNarrow.value && viewportH.value > 0) {
+    const hMm = orientation.value === "landscape" ? geoLabelW.value : maxBottom.value + MARGIN_MM
+    const ratio = detailOpen.value ? PREVIEW_BUDGET_SHEET : PREVIEW_BUDGET
+    const budget = Math.max(120, Math.round(viewportH.value * ratio))
+    if (hMm > 0) s = Math.min(s, budget / hMm)
+  }
+  return s
 })
 const zoomLabel = computed(() => {
   const base = orientation.value === "landscape" ? PX_LANDSCAPE : PX_PORTRAIT
@@ -621,6 +637,7 @@ function onUp() {
 function onResize() {
   const tw = ticketWrapEl.value
   if (tw) wrapWidth.value = tw.clientWidth
+  viewportH.value = window.innerHeight
   autoFitCheck()
   // 狭い画面判定（980px 未満＝.layout が縦積みになる境界と同じ）
   const narrow = window.matchMedia("(max-width: 980px)").matches
@@ -1348,19 +1365,20 @@ onUnmounted(() => {
     <div class="layout">
       <!-- 左: キャンバス（券面プレビュー＋ドラッグ配置）
            券面 artwork（.ticket/.tbox/.tgraphic の色）はミラーのまま据え置き（2026-12-31 変換規約） -->
-      <div v-show="canvasVisible" class="canvas">
-        <div class="secLabel">プレビュー（ボックスをドラッグで配置・重なりは同一点を再クリックで奥の対象へ・approximate）</div>
+      <div v-show="canvasVisible" class="canvas" :class="{ compact: isNarrow && detailOpen }">
+        <div class="secLabel">プレビュー<span v-if="!isNarrow">（ボックスをドラッグで配置・重なりは同一点を再クリックで奥の対象へ・approximate）</span></div>
         <div class="canvasBar">
-          <!-- 2027-01-01: ネイティブ checkbox → UCheckbox（bar は flex なので横並びのまま） -->
-          <UCheckbox v-model="gridSnap" label="グリッド吸着" />
+          <!-- 2027-01-01: ネイティブ checkbox → UCheckbox（bar は flex なので横並びのまま）
+               2027-01-02: 狭い画面ではラベルを短縮（1 行に収め、券面の縦予算を削らない） -->
+          <UCheckbox v-model="gridSnap" :label="isNarrow ? '吸着' : 'グリッド吸着'" />
           <!-- 2026-12-31: USelect 化（onGridStepChange は point-in-time の hub ミラー＝順序不問） -->
           <USelect v-model="gridStep" :items="gridStepItems" class="w-15" @update:modelValue="onGridStepChange" />
-          <span class="muted">mm グリッド</span>
-          <span class="muted">表示倍率</span>
+          <span v-if="!isNarrow" class="muted">mm グリッド</span>
+          <span v-if="!isNarrow" class="muted">表示倍率</span>
           <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomOut">−</UButton>
           <span class="muted">{{ zoomLabel }}</span>
           <UButton size="sm" variant="outline" color="neutral" :disabled="fitWidth" @click="zoomIn">＋</UButton>
-          <UCheckbox v-model="fitWidth" label="横幅に fit" />
+          <UCheckbox v-model="fitWidth" :label="isNarrow ? '横幅 fit' : '横幅に fit'" />
         </div>
         <!-- 選択メッセージ行: 行数固定・常時領域予約（券面位置をクリック間で不変に保つ） -->
         <div class="selLine muted">{{ selInfo }}</div>
@@ -1607,7 +1625,16 @@ onUnmounted(() => {
   .editBar { flex-wrap: nowrap; overflow-x: auto; padding: 6px 10px; }
   /* プレビューを上固定。券面が画面から消えないようにする（横幅 fit は autoFitCheck が担う） */
   .canvas { position: sticky; top: 0; z-index: 15; padding: 12px; }
-  .canvas .canvasBar { flex-wrap: nowrap; overflow-x: auto; }
+  .canvas .canvasBar { flex-wrap: nowrap; overflow-x: auto; row-gap: 0; }
+  /* 項目自体を縮ませない（縮むとラベルが1文字ずつ縦に折れて高さだけ稼ぐ最悪の形になる） */
+  .canvas .canvasBar > * { flex: none; white-space: nowrap; }
+  /* 詳細シートが開いている間、プレビューは縮んで残る（券面を見ながら値を触れる） */
+  .canvas.compact { padding: 8px 12px; }
+  .canvas.compact .totalH, .canvas.compact .secLabel { display: none; }
+  .canvas.compact .selLine { margin-bottom: 4px; }
+  /* 編集バーのボタン内テキストは折不さない（「＋ テキスト」が 2 行になってバーが縦長になる） */
+  .editBar button { white-space: nowrap; }
+  .editBar .editGroup { flex: none; }
   /* 設定欄・詳細欄は 2 列固定（flex-wrap の中途半端な折り返しを廃止） */
   .rowGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
   .detailGroup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1616,7 +1643,7 @@ onUnmounted(() => {
     position: fixed;
     left: 0; right: 0; bottom: 0;
     z-index: 40;
-    max-height: 58vh;
+    max-height: 46vh;
     overflow: auto;
     padding: 6px 14px calc(14px + env(safe-area-inset-bottom));
     background: color-mix(in srgb, var(--ui-bg-elevated) 86%, transparent);
